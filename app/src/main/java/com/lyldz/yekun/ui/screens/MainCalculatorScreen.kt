@@ -1,0 +1,577 @@
+package com.lyldz.yekun.ui.screens
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectVerticalDragGestures
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.Settings
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.rememberTextMeasurer
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.lyldz.yekun.domain.BalanceStatus
+import com.lyldz.yekun.domain.PeriodHelper
+import com.lyldz.yekun.domain.TransactionType
+import com.lyldz.yekun.domain.TurkishCurrencyFormatter
+import com.lyldz.yekun.ui.YekunUiEvent
+import com.lyldz.yekun.ui.YekunUiState
+import com.lyldz.yekun.ui.components.CalculatorKeypad
+import com.lyldz.yekun.ui.components.GlowingBalanceText
+import com.lyldz.yekun.ui.components.TagChipRow
+import com.lyldz.yekun.ui.icons.YekunIcons
+import com.lyldz.yekun.ui.theme.YekunTheme
+
+@Composable
+fun MainCalculatorScreen(
+    state: YekunUiState,
+    onEvent: (YekunUiEvent) -> Unit,
+    onOpenHistory: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val colors = YekunTheme.colors
+    val hasValidAmount = remember(state.rawInput) {
+        TurkishCurrencyFormatter.parseToKurus(state.rawInput) > 0L
+    }
+
+    Column(
+        modifier = modifier
+            .fillMaxSize()
+            .background(colors.canvasBackground)
+    ) {
+        TopBalanceCard(
+            state = state,
+            onEvent = onEvent,
+            onOpenHistory = onOpenHistory,
+            modifier = Modifier.fillMaxWidth()
+        )
+        CalculatorKeypad(
+            inputType = state.inputType,
+            hasValidAmount = hasValidAmount,
+            hapticsEnabled = state.settings.hapticsEnabled,
+            onDigit = { digit -> onEvent(YekunUiEvent.DigitPressed(digit)) },
+            onComma = { onEvent(YekunUiEvent.CommaPressed) },
+            onBackspace = { onEvent(YekunUiEvent.BackspacePressed) },
+            onClearAll = { onEvent(YekunUiEvent.ClearInput) },
+            onConfirm = { onEvent(YekunUiEvent.SubmitTransaction) },
+            modifier = Modifier
+                .weight(1f)
+                .navigationBarsPadding()
+                .padding(horizontal = 12.dp, vertical = 12.dp)
+        )
+    }
+}
+
+@Composable
+private fun TopBalanceCard(
+    state: YekunUiState,
+    onEvent: (YekunUiEvent) -> Unit,
+    onOpenHistory: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val colors = YekunTheme.colors
+    val shape = RoundedCornerShape(bottomStart = 32.dp, bottomEnd = 32.dp)
+
+    Column(
+        modifier = modifier
+            .clip(shape)
+            .background(colors.topCardSurface)
+            .then(
+                if (colors.isOled) {
+                    Modifier.drawWithContent {
+                        drawContent()
+                        drawLine(
+                            color = colors.subtleBorder,
+                            start = Offset(0f, size.height - 1.dp.toPx()),
+                            end = Offset(size.width, size.height - 1.dp.toPx()),
+                            strokeWidth = 1.dp.toPx()
+                        )
+                    }
+                } else {
+                    Modifier
+                }
+            )
+            .padding(bottom = 2.dp),
+        horizontalAlignment = Alignment.CenterHorizontally
+    ) {
+        TopBar(
+            state = state,
+            onEvent = onEvent,
+            onOpenHistory = onOpenHistory
+        )
+
+        if (state.showQuickStartHint) {
+            QuickStartPill(
+                onEvent = onEvent,
+                modifier = Modifier
+                    .padding(horizontal = 16.dp)
+                    .padding(bottom = 4.dp)
+            )
+        }
+
+        CenterDisplay(state = state)
+
+        InputTypeToggle(
+            selectedType = state.inputType,
+            hapticsEnabled = state.settings.hapticsEnabled,
+            onTypeSelected = { type -> onEvent(YekunUiEvent.InputTypeChanged(type)) },
+            modifier = Modifier.padding(top = 2.dp, bottom = 2.dp)
+        )
+
+        LiveInputReadout(
+            rawInput = state.rawInput,
+            inputType = state.inputType,
+            currencySymbol = state.settings.currency.symbol,
+            modifier = Modifier.padding(top = 2.dp)
+        )
+
+        TagChipRow(
+            tags = state.tags,
+            selectedTagId = state.selectedTagId,
+            hapticsEnabled = state.settings.hapticsEnabled,
+            onTagSelected = { tagId -> onEvent(YekunUiEvent.TagSelected(tagId)) },
+            onAddTagClick = { onEvent(YekunUiEvent.SetAddTagDialogVisible(true)) },
+            modifier = Modifier.padding(top = 8.dp)
+        )
+
+        DragHandle(
+            onOpenHistory = onOpenHistory,
+            modifier = Modifier.padding(top = 2.dp)
+        )
+    }
+}
+
+@Composable
+private fun TopBar(
+    state: YekunUiState,
+    onEvent: (YekunUiEvent) -> Unit,
+    onOpenHistory: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val colors = YekunTheme.colors
+    val isNegative = state.balanceStatus == BalanceStatus.NEGATIVE
+    val pillLabel = state.activeMonthPillLabel.ifBlank {
+        PeriodHelper.monthYearLabel(state.selectedMonthKey)
+    }
+
+    Row(
+        modifier = modifier
+            .fillMaxWidth()
+            .statusBarsPadding()
+            .padding(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 4.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.SpaceBetween
+    ) {
+        Row(
+            modifier = Modifier.weight(1f, fill = false),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            Row(
+                modifier = Modifier
+                    .clip(RoundedCornerShape(50))
+                    .background(if (isNegative) colors.warningPillContainer else colors.chipUnselectedBg)
+                    .then(
+                        if (!isNegative && colors.isOled) {
+                            Modifier.border(1.dp, colors.subtleBorder, RoundedCornerShape(50))
+                        } else {
+                            Modifier
+                        }
+                    )
+                    .clickable(role = Role.Button, onClick = onOpenHistory)
+                    .padding(horizontal = 12.dp, vertical = 8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                if (isNegative) {
+                    Box(
+                        modifier = Modifier
+                            .size(7.dp)
+                            .clip(CircleShape)
+                            .background(colors.warningPillContent)
+                    )
+                }
+                Text(
+                    text = pillLabel,
+                    style = MaterialTheme.typography.labelLarge,
+                    color = if (isNegative) colors.warningPillContent else colors.chipUnselectedFg,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+
+            TopBarIconButton(
+                icon = YekunIcons.Wallet,
+                contentDescription = "Rapor ve bütçe",
+                onClick = { onEvent(YekunUiEvent.SetReportSheetVisible(true)) }
+            )
+        }
+
+        TopBarIconButton(
+            icon = Icons.Rounded.Settings,
+            contentDescription = "Ayarlar",
+            onClick = { onEvent(YekunUiEvent.SetSettingsVisible(true)) }
+        )
+    }
+}
+
+@Composable
+private fun TopBarIconButton(
+    icon: ImageVector,
+    contentDescription: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val colors = YekunTheme.colors
+    Box(
+        modifier = modifier
+            .size(40.dp)
+            .clip(CircleShape)
+            .background(colors.chipUnselectedBg)
+            .then(
+                if (colors.isOled) {
+                    Modifier.border(1.dp, colors.subtleBorder, CircleShape)
+                } else {
+                    Modifier
+                }
+            )
+            .clickable(role = Role.Button, onClick = onClick),
+        contentAlignment = Alignment.Center
+    ) {
+        Icon(
+            imageVector = icon,
+            contentDescription = contentDescription,
+            tint = colors.keyContent,
+            modifier = Modifier.size(21.dp)
+        )
+    }
+}
+
+@Composable
+private fun QuickStartPill(
+    onEvent: (YekunUiEvent) -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val colors = YekunTheme.colors
+    val shape = RoundedCornerShape(18.dp)
+
+    Row(
+        modifier = modifier
+            .fillMaxWidth()
+            .clip(shape)
+            .background(colors.chipUnselectedBg)
+            .then(
+                if (colors.isOled) {
+                    Modifier.border(1.dp, colors.subtleBorder, shape)
+                } else {
+                    Modifier
+                }
+            )
+            .clickable { onEvent(YekunUiEvent.SetQuickSalaryDialogVisible(true)) }
+            .padding(start = 14.dp, end = 4.dp, top = 4.dp, bottom = 4.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(6.dp)
+    ) {
+        Text(
+            text = "Maaşını girerek başla",
+            style = MaterialTheme.typography.labelLarge,
+            color = colors.chipUnselectedFg,
+            modifier = Modifier.weight(1f),
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
+        )
+        Box(
+            modifier = Modifier
+                .size(32.dp)
+                .clip(CircleShape)
+                .clickable { onEvent(YekunUiEvent.DismissQuickStartHint) },
+            contentAlignment = Alignment.Center
+        ) {
+            Icon(
+                imageVector = Icons.Rounded.Close,
+                contentDescription = "İpucunu kapat",
+                tint = colors.mutedText,
+                modifier = Modifier.size(18.dp)
+            )
+        }
+    }
+}
+
+@Composable
+private fun CenterDisplay(
+    state: YekunUiState,
+    modifier: Modifier = Modifier
+) {
+    val colors = YekunTheme.colors
+    val symbol = state.settings.currency.symbol
+    val summary = state.activeMonthSummary
+
+    Column(
+        modifier = modifier
+            .fillMaxWidth()
+            .padding(top = 4.dp),
+        horizontalAlignment = Alignment.CenterHorizontally
+    ) {
+        Text(
+            text = "KASADA KALAN",
+            style = MaterialTheme.typography.labelMedium.copy(letterSpacing = 1.4.sp),
+            color = colors.mutedText
+        )
+        Spacer(modifier = Modifier.height(2.dp))
+        GlowingBalanceText(
+            balanceKurus = summary.balanceKurus,
+            currencySymbol = symbol,
+            balanceStatus = state.balanceStatus,
+            glowEnabled = state.settings.glowEnabled,
+            pulseTick = state.pulseTick,
+            modifier = Modifier.fillMaxWidth()
+        )
+        Spacer(modifier = Modifier.height(2.dp))
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            Text(
+                text = "+" + TurkishCurrencyFormatter.formatKurus(summary.totalIncomeKurus, symbol),
+                color = colors.incomeColor.copy(alpha = 0.85f),
+                style = MaterialTheme.typography.labelMedium.copy(fontFeatureSettings = "tnum"),
+                maxLines = 1
+            )
+            Text(
+                text = "−" + TurkishCurrencyFormatter.formatKurus(summary.totalExpenseKurus, symbol),
+                color = colors.expenseColor.copy(alpha = 0.85f),
+                style = MaterialTheme.typography.labelMedium.copy(fontFeatureSettings = "tnum"),
+                maxLines = 1
+            )
+        }
+    }
+}
+
+@Composable
+private fun InputTypeToggle(
+    selectedType: TransactionType,
+    hapticsEnabled: Boolean,
+    onTypeSelected: (TransactionType) -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val colors = YekunTheme.colors
+    val haptic = LocalHapticFeedback.current
+    val shape = RoundedCornerShape(50)
+
+    val handleSelection: (TransactionType) -> Unit = { type ->
+        if (hapticsEnabled) {
+            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+        }
+        onTypeSelected(type)
+    }
+
+    Row(
+        modifier = modifier
+            .clip(shape)
+            .background(colors.chipUnselectedBg)
+            .then(
+                if (colors.isOled) {
+                    Modifier.border(1.dp, colors.subtleBorder, shape)
+                } else {
+                    Modifier
+                }
+            )
+            .padding(3.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(2.dp)
+    ) {
+        SegmentOption(
+            label = "Gider (−)",
+            isSelected = selectedType == TransactionType.EXPENSE,
+            onClick = { handleSelection(TransactionType.EXPENSE) }
+        )
+        SegmentOption(
+            label = "Gelir (+)",
+            isSelected = selectedType == TransactionType.INCOME,
+            onClick = { handleSelection(TransactionType.INCOME) }
+        )
+    }
+}
+
+@Composable
+private fun SegmentOption(
+    label: String,
+    isSelected: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val colors = YekunTheme.colors
+    val shape = RoundedCornerShape(50)
+
+    Box(
+        modifier = modifier
+            .clip(shape)
+            .then(
+                if (isSelected) {
+                    Modifier.background(colors.chipSelectedBg)
+                } else {
+                    Modifier
+                }
+            )
+            .clickable(role = Role.Tab, onClick = onClick)
+            .padding(horizontal = 14.dp, vertical = 7.dp),
+        contentAlignment = Alignment.Center
+    ) {
+        Text(
+            text = label,
+            style = MaterialTheme.typography.labelLarge,
+            color = if (isSelected) colors.chipSelectedFg else colors.chipUnselectedFg,
+            fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
+            maxLines = 1
+        )
+    }
+}
+
+@Composable
+private fun LiveInputReadout(
+    rawInput: String,
+    inputType: TransactionType,
+    currencySymbol: String,
+    modifier: Modifier = Modifier
+) {
+    val colors = YekunTheme.colors
+    val hasInput = rawInput.isNotEmpty()
+    val sign = if (inputType == TransactionType.INCOME) "+" else "−"
+    val text = sign + TurkishCurrencyFormatter.formatLiveInput(rawInput, currencySymbol)
+    val contentColor = when {
+        !hasInput -> colors.mutedText
+        inputType == TransactionType.INCOME -> colors.incomeColor
+        else -> colors.expenseColor
+    }
+    val textMeasurer = rememberTextMeasurer()
+    val density = LocalDensity.current
+
+    BoxWithConstraints(
+        modifier = modifier
+            .fillMaxWidth()
+            .padding(horizontal = 20.dp),
+        contentAlignment = Alignment.Center
+    ) {
+        val availableWidthPx = with(density) { (maxWidth - 8.dp).toPx() }.coerceAtLeast(1f)
+        val fittedFontSize = remember(text, availableWidthPx) {
+            val maxSp = 32f
+            val minSp = 18f
+            var currentSp = maxSp
+            while (currentSp > minSp) {
+                val style = TextStyle(
+                    fontFamily = FontFamily.SansSerif,
+                    fontWeight = FontWeight.ExtraBold,
+                    fontSize = currentSp.sp,
+                    letterSpacing = (-0.6).sp,
+                    fontFeatureSettings = "tnum"
+                )
+                val measured = textMeasurer.measure(
+                    text = text,
+                    style = style,
+                    maxLines = 1,
+                    softWrap = false
+                )
+                if (measured.size.width <= availableWidthPx) break
+                currentSp -= 2f
+            }
+            currentSp.sp
+        }
+
+        Text(
+            text = text,
+            color = contentColor,
+            maxLines = 1,
+            softWrap = false,
+            style = TextStyle(
+                fontFamily = FontFamily.SansSerif,
+                fontWeight = FontWeight.ExtraBold,
+                fontSize = fittedFontSize,
+                letterSpacing = (-0.6).sp,
+                fontFeatureSettings = "tnum"
+            )
+        )
+    }
+}
+
+@Composable
+private fun DragHandle(
+    onOpenHistory: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val colors = YekunTheme.colors
+    val currentOnOpenHistory by rememberUpdatedState(onOpenHistory)
+    val thresholdPx = with(LocalDensity.current) { 40.dp.toPx() }
+
+    Box(
+        modifier = modifier
+            .fillMaxWidth()
+            .height(48.dp)
+            .clickable(role = Role.Button, onClick = onOpenHistory)
+            .pointerInput(thresholdPx) {
+                var accumulatedDrag = 0f
+                detectVerticalDragGestures(
+                    onDragStart = { accumulatedDrag = 0f },
+                    onDragEnd = { accumulatedDrag = 0f },
+                    onDragCancel = { accumulatedDrag = 0f },
+                    onVerticalDrag = { change, dragAmount ->
+                        change.consume()
+                        accumulatedDrag += dragAmount
+                        if (accumulatedDrag > thresholdPx) {
+                            accumulatedDrag = 0f
+                            currentOnOpenHistory()
+                        }
+                    }
+                )
+            }
+            .semantics { this.contentDescription = "Geçmişi aç" },
+        contentAlignment = Alignment.Center
+    ) {
+        Box(
+            modifier = Modifier
+                .width(44.dp)
+                .height(5.dp)
+                .clip(RoundedCornerShape(50))
+                .background(colors.handleColor)
+        )
+    }
+}

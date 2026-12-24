@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Yekün</string>
+    <string name="remaining_label">KASADA KALAN</string>
+    <string name="expense">Gider</string>
+    <string name="income">Gelir</string>
+    <string name="settings">Ayarlar</string>
+    <string name="report">Bütçe ve Rapor</string>
+    <string name="history">Geçmiş</string>
+    <string name="undo">Geri Al</string>
+    <string name="cancel">İptal</string>
+    <string name="save">Kaydet</string>
+    <string name="delete">Sil</string>
+    <string name="add">Ekle</string>
+    <string name="close">Kapat</string>
+    <string name="export_csv">CSV\'ye Aktar</string>
+    <string name="period_summary">Dönem Özeti</string>
+    <string name="share_export_title">Dışa aktarımı paylaş</string>
+</resources>

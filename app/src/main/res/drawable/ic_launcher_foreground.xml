@@ -1,0 +1,33 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <!-- 66dp guvenli daire icine tam oturan Yekun amblemi -->
+    <group
+        android:pivotX="54"
+        android:pivotY="54"
+        android:scaleX="0.68"
+        android:scaleY="0.68">
+        <!-- Y harfi (#FFFDF7) -->
+        <path
+            android:pathData="M31.86,24.84 L54,47.52 L76.14,24.84 M54,46.44 L54,61.02"
+            android:strokeColor="#FFFFFDF7"
+            android:strokeWidth="14.7"
+            android:strokeLineCap="round"
+            android:strokeLineJoin="round" />
+        <!-- Ust esittir cubugu - Gunes Sarisi (#FFC82C) -->
+        <path
+            android:pathData="M38.34,76.25 L69.66,76.25"
+            android:strokeColor="#FFFFC82C"
+            android:strokeWidth="8.2"
+            android:strokeLineCap="round" />
+        <!-- Alt esittir cubugu - Mercan Turuncu (#FF5F38) -->
+        <path
+            android:pathData="M38.34,87.26 L69.66,87.26"
+            android:strokeColor="#FFFF5F38"
+            android:strokeWidth="8.2"
+            android:strokeLineCap="round" />
+    </group>
+</vector>

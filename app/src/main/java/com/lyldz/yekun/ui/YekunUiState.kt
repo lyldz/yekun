@@ -1,0 +1,158 @@
+package com.lyldz.yekun.ui
+
+import androidx.compose.runtime.Immutable
+import com.lyldz.yekun.data.backup.BackupPreview
+import com.lyldz.yekun.data.backup.BackupRestoreMode
+import com.lyldz.yekun.data.backup.DriveBackupState
+import com.lyldz.yekun.data.backup.YekunBackupPayload
+import com.lyldz.yekun.domain.AppThemeMode
+import com.lyldz.yekun.domain.BalanceStatus
+import com.lyldz.yekun.domain.CurrencyOption
+import com.lyldz.yekun.domain.DayGroup
+import com.lyldz.yekun.domain.HistoryFilter
+import com.lyldz.yekun.domain.MonthSummary
+import com.lyldz.yekun.domain.PeriodMeta
+import com.lyldz.yekun.domain.Tag
+import com.lyldz.yekun.domain.TagBreakdown
+import com.lyldz.yekun.domain.Transaction
+import com.lyldz.yekun.domain.TransactionType
+import com.lyldz.yekun.domain.UserSettings
+
+enum class DrivePendingAction {
+    CONNECT,
+    BACKUP,
+    RESTORE
+}
+
+@Immutable
+data class YekunUiState(
+    val settings: UserSettings = UserSettings(),
+    val selectedMonthKey: String = "",
+    val activeMonthPillLabel: String = "",
+    val lastTwelveMonthKeys: List<String> = emptyList(),
+    val twelveMonthSummaries: List<MonthSummary> = emptyList(),
+    val activeMonthSummary: MonthSummary = MonthSummary("", 0L, 0L, 0),
+    val balanceStatus: BalanceStatus = BalanceStatus.HEALTHY,
+    val inputType: TransactionType = TransactionType.EXPENSE,
+    val rawInput: String = "",
+    val tags: List<Tag> = emptyList(),
+    val selectedTagId: Long? = null,
+    val historyFilter: HistoryFilter = HistoryFilter.ACTIVE_MONTH,
+    val historyTagFilterId: Long? = null,
+    val historyPeriodMeta: PeriodMeta = PeriodMeta("", "", 0),
+    val historyIncomeKurus: Long = 0L,
+    val historyExpenseKurus: Long = 0L,
+    val dayGroups: List<DayGroup> = emptyList(),
+    val reportTagBreakdown: List<TagBreakdown> = emptyList(),
+    val reportPeriodTransactions: List<Transaction> = emptyList(),
+    val totalTransactionCount: Int = 0,
+    val showQuickStartHint: Boolean = false,
+    val showReportSheet: Boolean = false,
+    val showHistorySheet: Boolean = false,
+    val showSettingsScreen: Boolean = false,
+    val showAddTagDialog: Boolean = false,
+    val editingTag: Tag? = null,
+    val editingTransaction: Transaction? = null,
+    val showQuickSalaryDialog: Boolean = false,
+    val showPeriodSummaryDialog: Boolean = false,
+    val pulseTick: Int = 0,
+    val driveBackupState: DriveBackupState = DriveBackupState(),
+    val isDriveBusy: Boolean = false,
+    val driveBusyMessage: String? = null,
+    val pendingRestorePayload: YekunBackupPayload? = null,
+    val pendingRestorePreview: BackupPreview? = null,
+    val pendingRestoreSource: String? = null,
+    val isReady: Boolean = false
+) {
+    val selectedTag: Tag?
+        get() = tags.firstOrNull { it.id == selectedTagId } ?: tags.firstOrNull()
+
+    val historyTagFilterName: String?
+        get() = historyTagFilterId?.let { id -> tags.firstOrNull { it.id == id }?.name }
+}
+
+sealed interface YekunUiEvent {
+    data class DigitPressed(val digit: Char) : YekunUiEvent
+    data object CommaPressed : YekunUiEvent
+    data object BackspacePressed : YekunUiEvent
+    data object ClearInput : YekunUiEvent
+    data class InputTypeChanged(val type: TransactionType) : YekunUiEvent
+    data class TagSelected(val tagId: Long) : YekunUiEvent
+    data object SubmitTransaction : YekunUiEvent
+
+    data class SelectMonth(val monthKey: String) : YekunUiEvent
+    data class SelectHistoryFilter(val filter: HistoryFilter) : YekunUiEvent
+    data class FilterHistoryByTag(val tagId: Long?) : YekunUiEvent
+
+    data class SetHistorySheetVisible(val visible: Boolean) : YekunUiEvent
+    data class SetReportSheetVisible(val visible: Boolean) : YekunUiEvent
+    data class SetSettingsVisible(val visible: Boolean) : YekunUiEvent
+    data class SetAddTagDialogVisible(val visible: Boolean) : YekunUiEvent
+    data class SetEditingTag(val tag: Tag?) : YekunUiEvent
+    data class SetEditingTransaction(val transaction: Transaction?) : YekunUiEvent
+    data class SetQuickSalaryDialogVisible(val visible: Boolean) : YekunUiEvent
+    data class SetPeriodSummaryDialogVisible(val visible: Boolean) : YekunUiEvent
+    data object DismissQuickStartHint : YekunUiEvent
+
+    data class SubmitQuickSalary(val rawAmount: String) : YekunUiEvent
+    data class AddCustomTag(val name: String, val colorHex: Long?) : YekunUiEvent
+    data class RenameTag(val tagId: Long, val newName: String) : YekunUiEvent
+    data class DeleteTag(val tagId: Long) : YekunUiEvent
+
+    data class UpdateTransaction(
+        val original: Transaction,
+        val type: TransactionType,
+        val rawAmount: String,
+        val tagId: Long?,
+        val note: String
+    ) : YekunUiEvent
+
+    data class DeleteTransaction(val transaction: Transaction) : YekunUiEvent
+    data class UndoDelete(val transaction: Transaction) : YekunUiEvent
+
+    data class SetThemeMode(val mode: AppThemeMode) : YekunUiEvent
+    data class SetGlowEnabled(val enabled: Boolean) : YekunUiEvent
+    data class SetCurrency(val currency: CurrencyOption) : YekunUiEvent
+    data class SetHapticsEnabled(val enabled: Boolean) : YekunUiEvent
+
+    data object RequestExportCsv : YekunUiEvent
+    data object RequestExportJson : YekunUiEvent
+    data class ImportBackupJson(val jsonText: String) : YekunUiEvent
+    data object ResetAllData : YekunUiEvent
+
+    data object RequestSafBackupSave : YekunUiEvent
+    data class SafBackupFileSelected(val jsonText: String) : YekunUiEvent
+    data class DriveBackupWithToken(
+        val accessToken: String,
+        val isRetry: Boolean = false
+    ) : YekunUiEvent
+    data class DriveRestoreWithToken(
+        val accessToken: String,
+        val isRetry: Boolean = false
+    ) : YekunUiEvent
+    data class DriveConnected(val accessToken: String) : YekunUiEvent
+    data object DriveDisconnected : YekunUiEvent
+    data class DriveAuthFailed(val message: String) : YekunUiEvent
+    data class SetDriveBusy(
+        val busy: Boolean,
+        val message: String? = null
+    ) : YekunUiEvent
+    data class ConfirmRestore(val mode: BackupRestoreMode) : YekunUiEvent
+    data object CancelRestore : YekunUiEvent
+}
+
+sealed interface YekunUiEffect {
+    data class ShowMessage(val message: String) : YekunUiEffect
+    data class ShowUndoDelete(val transaction: Transaction, val message: String) : YekunUiEffect
+    data class ShareCsv(val fileName: String, val content: String) : YekunUiEffect
+    data class ShareJson(val fileName: String, val content: String) : YekunUiEffect
+    data class LaunchSafSave(
+        val suggestedFileName: String,
+        val jsonContent: String
+    ) : YekunUiEffect
+    data class RequestDriveTokenRefresh(
+        val pendingAction: DrivePendingAction
+    ) : YekunUiEffect
+    data object HapticConfirm : YekunUiEffect
+    data object HapticDelete : YekunUiEffect
+}

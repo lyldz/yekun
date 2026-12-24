@@ -1,4 +1,22 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
-  <rect width="64" height="64" rx="14" fill="#e11d48"/>
-  <text x="32" y="32" dy="0.35em" text-anchor="middle" font-family="ui-sans-serif, system-ui, -apple-system, sans-serif" font-size="32" font-weight="600" fill="#ffffff">Y</text>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024" width="1024" height="1024">
+  <defs>
+    <radialGradient id="bgGrad" cx="50%" cy="18%" r="92%">
+      <stop offset="0%" stop-color="#1CD485"/>
+      <stop offset="52%" stop-color="#00B570"/>
+      <stop offset="100%" stop-color="#00945C"/>
+    </radialGradient>
+    <filter id="softShadow" x="-15%" y="-15%" width="130%" height="140%">
+      <feDropShadow dx="0" dy="18" stdDeviation="18" flood-color="#004428" flood-opacity="0.26"/>
+    </filter>
+  </defs>
+  <rect width="1024" height="1024" rx="224" fill="url(#bgGrad)"/>
+  <g filter="url(#softShadow)">
+    <path d="M 302 236 L 512 450 L 722 236 M 512 440 L 512 579"
+          fill="none" stroke="#FFFDF7" stroke-width="139"
+          stroke-linecap="round" stroke-linejoin="round"/>
+    <line x1="364" y1="723" x2="660" y2="723"
+          stroke="#FFC82C" stroke-width="78" stroke-linecap="round"/>
+    <line x1="364" y1="827" x2="660" y2="827"
+          stroke="#FF5F38" stroke-width="78" stroke-linecap="round"/>
+  </g>
 </svg>

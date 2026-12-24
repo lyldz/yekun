@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="24"
+    android:viewportHeight="24">
+    <!-- Android Durum Cubugu Bildirim Simgesi (Saf Beyaz, Seffaf Zemin) -->
+    <path
+        android:pathData="M6.12,4.20 L12,10.20 L17.88,4.20 M12,9.96 L12,13.56"
+        android:strokeColor="#FFFFFFFF"
+        android:strokeWidth="3.65"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round" />
+    <path
+        android:pathData="M7.56,17.40 L16.44,17.40"
+        android:strokeColor="#FFFFFFFF"
+        android:strokeWidth="2.12"
+        android:strokeLineCap="round" />
+    <path
+        android:pathData="M7.56,20.52 L16.44,20.52"
+        android:strokeColor="#FFFFFFFF"
+        android:strokeWidth="2.12"
+        android:strokeLineCap="round" />
+</vector>

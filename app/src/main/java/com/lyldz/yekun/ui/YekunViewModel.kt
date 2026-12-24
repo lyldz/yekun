@@ -1,0 +1,760 @@
+package com.lyldz.yekun.ui
+
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.ViewModelProvider
+import androidx.lifecycle.viewModelScope
+import com.lyldz.yekun.data.YekunRepository
+import com.lyldz.yekun.data.backup.BackupPreview
+import com.lyldz.yekun.data.backup.BackupRepository
+import com.lyldz.yekun.data.backup.BackupRestoreMode
+import com.lyldz.yekun.data.backup.BackupValidator
+import com.lyldz.yekun.data.backup.DriveBackupState
+import com.lyldz.yekun.data.backup.DriveClientException
+import com.lyldz.yekun.data.backup.YekunBackupPayload
+import com.lyldz.yekun.domain.AppThemeMode
+import com.lyldz.yekun.domain.CurrencyOption
+import com.lyldz.yekun.domain.HistoryFilter
+import com.lyldz.yekun.domain.LedgerCalculator
+import com.lyldz.yekun.domain.PeriodHelper
+import com.lyldz.yekun.domain.Tag
+import com.lyldz.yekun.domain.Transaction
+import com.lyldz.yekun.domain.TransactionType
+import com.lyldz.yekun.domain.TurkishCurrencyFormatter
+import com.lyldz.yekun.domain.UserSettings
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.receiveAsFlow
+import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
+import java.time.LocalDate
+import java.time.LocalDateTime
+import java.time.YearMonth
+import java.time.ZoneId
+
+private data class LocalUiControl(
+    val selectedMonthKey: String,
+    val inputType: TransactionType = TransactionType.EXPENSE,
+    val rawInput: String = "",
+    val selectedTagId: Long? = null,
+    val historyFilter: HistoryFilter = HistoryFilter.ACTIVE_MONTH,
+    val historyTagFilterId: Long? = null,
+    val showHistorySheet: Boolean = false,
+    val showReportSheet: Boolean = false,
+    val showSettingsScreen: Boolean = false,
+    val showAddTagDialog: Boolean = false,
+    val editingTag: Tag? = null,
+    val editingTransaction: Transaction? = null,
+    val showQuickSalaryDialog: Boolean = false,
+    val showPeriodSummaryDialog: Boolean = false,
+    val pulseTick: Int = 0,
+    val isDriveBusy: Boolean = false,
+    val driveBusyMessage: String? = null,
+    val pendingRestorePayload: YekunBackupPayload? = null,
+    val pendingRestorePreview: BackupPreview? = null,
+    val pendingRestoreSource: String? = null
+)
+
+class YekunViewModel(
+    private val repository: YekunRepository,
+    private val backupRepository: BackupRepository
+) : ViewModel() {
+
+    private val today: LocalDate = LocalDate.now()
+    private val currentYearMonth: YearMonth = YearMonth.from(today)
+    private val initialMonthKey: String = PeriodHelper.monthKeyOf(currentYearMonth)
+
+    private val _control = MutableStateFlow(LocalUiControl(selectedMonthKey = initialMonthKey))
+
+    private val _effects = Channel<YekunUiEffect>(Channel.BUFFERED)
+    val effects: Flow<YekunUiEffect> = _effects.receiveAsFlow()
+
+    val state: StateFlow<YekunUiState> = combine(
+        repository.allTransactions,
+        repository.allTags,
+        repository.settings,
+        backupRepository.driveBackupState,
+        _control
+    ) { transactions, tags, settings, driveState, ctrl ->
+        buildUiState(transactions, tags, settings, driveState, ctrl)
+    }.stateIn(
+        scope = viewModelScope,
+        started = SharingStarted.WhileSubscribed(5_000),
+        initialValue = YekunUiState(
+            selectedMonthKey = initialMonthKey,
+            activeMonthPillLabel = PeriodHelper.activeMonthPillLabel(initialMonthKey, today),
+            lastTwelveMonthKeys = PeriodHelper.lastTwelveMonthKeys(currentYearMonth)
+        )
+    )
+
+    init {
+        viewModelScope.launch {
+            repository.ensureDefaultTags()
+        }
+    }
+
+    fun onEvent(event: YekunUiEvent) {
+        when (event) {
+            is YekunUiEvent.DigitPressed ->
+                _control.update { it.copy(rawInput = TurkishCurrencyFormatter.appendDigit(it.rawInput, event.digit)) }
+
+            YekunUiEvent.CommaPressed ->
+                _control.update { it.copy(rawInput = TurkishCurrencyFormatter.appendComma(it.rawInput)) }
+
+            YekunUiEvent.BackspacePressed ->
+                _control.update { it.copy(rawInput = TurkishCurrencyFormatter.backspace(it.rawInput)) }
+
+            YekunUiEvent.ClearInput ->
+                _control.update { it.copy(rawInput = "") }
+
+            is YekunUiEvent.InputTypeChanged ->
+                _control.update { it.copy(inputType = event.type) }
+
+            is YekunUiEvent.TagSelected ->
+                _control.update { it.copy(selectedTagId = event.tagId) }
+
+            YekunUiEvent.SubmitTransaction -> submitCurrentTransaction()
+
+            is YekunUiEvent.SelectMonth ->
+                _control.update {
+                    it.copy(
+                        selectedMonthKey = event.monthKey,
+                        historyFilter = HistoryFilter.ACTIVE_MONTH
+                    )
+                }
+
+            is YekunUiEvent.SelectHistoryFilter ->
+                _control.update { it.copy(historyFilter = event.filter) }
+
+            is YekunUiEvent.FilterHistoryByTag ->
+                _control.update {
+                    it.copy(
+                        historyTagFilterId = event.tagId,
+                        showReportSheet = if (event.tagId != null) false else it.showReportSheet,
+                        showHistorySheet = if (event.tagId != null) true else it.showHistorySheet
+                    )
+                }
+
+            is YekunUiEvent.SetHistorySheetVisible ->
+                _control.update { it.copy(showHistorySheet = event.visible) }
+
+            is YekunUiEvent.SetReportSheetVisible ->
+                _control.update { it.copy(showReportSheet = event.visible) }
+
+            is YekunUiEvent.SetSettingsVisible ->
+                _control.update { it.copy(showSettingsScreen = event.visible) }
+
+            is YekunUiEvent.SetAddTagDialogVisible ->
+                _control.update { it.copy(showAddTagDialog = event.visible) }
+
+            is YekunUiEvent.SetEditingTag ->
+                _control.update { it.copy(editingTag = event.tag) }
+
+            is YekunUiEvent.SetEditingTransaction ->
+                _control.update { it.copy(editingTransaction = event.transaction) }
+
+            is YekunUiEvent.SetQuickSalaryDialogVisible ->
+                _control.update { it.copy(showQuickSalaryDialog = event.visible) }
+
+            is YekunUiEvent.SetPeriodSummaryDialogVisible ->
+                _control.update { it.copy(showPeriodSummaryDialog = event.visible) }
+
+            YekunUiEvent.DismissQuickStartHint ->
+                viewModelScope.launch { repository.setQuickStartDismissed(true) }
+
+            is YekunUiEvent.SubmitQuickSalary -> submitQuickSalary(event.rawAmount)
+            is YekunUiEvent.AddCustomTag -> addCustomTag(event.name, event.colorHex)
+            is YekunUiEvent.RenameTag -> renameTag(event.tagId, event.newName)
+            is YekunUiEvent.DeleteTag -> deleteTag(event.tagId)
+            is YekunUiEvent.UpdateTransaction -> updateTransaction(event)
+            is YekunUiEvent.DeleteTransaction -> deleteTransaction(event.transaction)
+            is YekunUiEvent.UndoDelete -> undoDelete(event.transaction)
+
+            is YekunUiEvent.SetThemeMode ->
+                viewModelScope.launch { repository.setThemeMode(event.mode) }
+
+            is YekunUiEvent.SetGlowEnabled ->
+                viewModelScope.launch { repository.setGlowEnabled(event.enabled) }
+
+            is YekunUiEvent.SetCurrency ->
+                viewModelScope.launch { repository.setCurrency(event.currency) }
+
+            is YekunUiEvent.SetHapticsEnabled ->
+                viewModelScope.launch { repository.setHapticsEnabled(event.enabled) }
+
+            YekunUiEvent.RequestExportCsv -> exportCsv()
+            YekunUiEvent.RequestExportJson -> exportJson()
+            is YekunUiEvent.ImportBackupJson -> importJson(event.jsonText)
+            YekunUiEvent.ResetAllData -> resetAllData()
+            YekunUiEvent.RequestSafBackupSave -> requestSafBackupSave()
+            is YekunUiEvent.SafBackupFileSelected ->
+                previewRestore(event.jsonText, source = "Dosya")
+            is YekunUiEvent.DriveBackupWithToken ->
+                backupToDrive(event.accessToken, event.isRetry)
+            is YekunUiEvent.DriveRestoreWithToken ->
+                restoreFromDrive(event.accessToken, event.isRetry)
+            is YekunUiEvent.DriveConnected -> connectDrive(event.accessToken)
+            YekunUiEvent.DriveDisconnected -> disconnectDrive()
+            is YekunUiEvent.DriveAuthFailed -> driveAuthFailed(event.message)
+            is YekunUiEvent.SetDriveBusy ->
+                _control.update {
+                    it.copy(
+                        isDriveBusy = event.busy,
+                        driveBusyMessage = if (event.busy) event.message else null
+                    )
+                }
+            is YekunUiEvent.ConfirmRestore -> confirmRestore(event.mode)
+            YekunUiEvent.CancelRestore -> clearPendingRestore()
+        }
+    }
+
+    private fun buildUiState(
+        transactions: List<Transaction>,
+        tags: List<Tag>,
+        settings: UserSettings,
+        driveBackupState: DriveBackupState,
+        ctrl: LocalUiControl
+    ): YekunUiState {
+        val monthKeys = PeriodHelper.lastTwelveMonthKeys(currentYearMonth)
+        val summaries = LedgerCalculator.computeLast12MonthsSummaries(currentYearMonth, transactions)
+        val activeSummary = LedgerCalculator.computeMonthSummary(ctrl.selectedMonthKey, transactions)
+        val balanceStatus = LedgerCalculator.computeBalanceStatus(
+            incomeKurus = activeSummary.totalIncomeKurus,
+            expenseKurus = activeSummary.totalExpenseKurus
+        )
+
+        val resolvedSelectedTagId = if (ctrl.selectedTagId != null && tags.any { it.id == ctrl.selectedTagId }) {
+            ctrl.selectedTagId
+        } else {
+            tags.firstOrNull()?.id
+        }
+
+        val resolvedTagFilterId = ctrl.historyTagFilterId?.takeIf { id -> tags.any { it.id == id } }
+
+        val periodTransactionsUnfilteredByTag = LedgerCalculator.filterTransactions(
+            allTransactions = transactions,
+            selectedMonthKey = ctrl.selectedMonthKey,
+            filter = ctrl.historyFilter,
+            selectedTagId = null,
+            today = today
+        )
+
+        val filteredHistory = if (resolvedTagFilterId != null) {
+            periodTransactionsUnfilteredByTag.filter { it.tagId == resolvedTagFilterId }
+        } else {
+            periodTransactionsUnfilteredByTag
+        }
+
+        val (historyIncome, historyExpense) = LedgerCalculator.computeTotals(filteredHistory)
+        val dayGroups = LedgerCalculator.groupByDay(filteredHistory, today = today)
+        val tagBreakdown = LedgerCalculator.computeTagBreakdown(
+            transactions = periodTransactionsUnfilteredByTag,
+            tags = tags,
+            type = TransactionType.EXPENSE
+        )
+        val periodMeta = LedgerCalculator.computePeriodMeta(
+            filter = ctrl.historyFilter,
+            selectedMonthKey = ctrl.selectedMonthKey,
+            allTransactions = transactions,
+            today = today
+        )
+
+        return YekunUiState(
+            settings = settings,
+            selectedMonthKey = ctrl.selectedMonthKey,
+            activeMonthPillLabel = PeriodHelper.activeMonthPillLabel(ctrl.selectedMonthKey, today),
+            lastTwelveMonthKeys = monthKeys,
+            twelveMonthSummaries = summaries,
+            activeMonthSummary = activeSummary,
+            balanceStatus = balanceStatus,
+            inputType = ctrl.inputType,
+            rawInput = ctrl.rawInput,
+            tags = tags,
+            selectedTagId = resolvedSelectedTagId,
+            historyFilter = ctrl.historyFilter,
+            historyTagFilterId = resolvedTagFilterId,
+            historyPeriodMeta = periodMeta,
+            historyIncomeKurus = historyIncome,
+            historyExpenseKurus = historyExpense,
+            dayGroups = dayGroups,
+            reportTagBreakdown = tagBreakdown,
+            reportPeriodTransactions = periodTransactionsUnfilteredByTag,
+            totalTransactionCount = transactions.size,
+            showQuickStartHint = transactions.isEmpty() && !settings.quickStartDismissed,
+            showReportSheet = ctrl.showReportSheet,
+            showHistorySheet = ctrl.showHistorySheet,
+            showSettingsScreen = ctrl.showSettingsScreen,
+            showAddTagDialog = ctrl.showAddTagDialog,
+            editingTag = ctrl.editingTag,
+            editingTransaction = ctrl.editingTransaction,
+            showQuickSalaryDialog = ctrl.showQuickSalaryDialog,
+            showPeriodSummaryDialog = ctrl.showPeriodSummaryDialog,
+            pulseTick = ctrl.pulseTick,
+            driveBackupState = driveBackupState,
+            isDriveBusy = ctrl.isDriveBusy,
+            driveBusyMessage = ctrl.driveBusyMessage,
+            pendingRestorePayload = ctrl.pendingRestorePayload,
+            pendingRestorePreview = ctrl.pendingRestorePreview,
+            pendingRestoreSource = ctrl.pendingRestoreSource,
+            isReady = true
+        )
+    }
+
+    private fun submitCurrentTransaction() {
+        val snapshot = state.value
+        val kurus = TurkishCurrencyFormatter.parseToKurus(snapshot.rawInput)
+        if (kurus <= 0L) {
+            emitEffect(YekunUiEffect.ShowMessage("Kaydetmek için tutar girin."))
+            return
+        }
+
+        val timestamp = resolveTimestampForMonth(snapshot.selectedMonthKey)
+        val chosenTag = if (snapshot.inputType == TransactionType.INCOME) {
+            snapshot.selectedTag?.takeIf { snapshot.selectedTagId != null }
+        } else {
+            snapshot.selectedTag
+        }
+
+        viewModelScope.launch {
+            repository.addTransaction(
+                type = snapshot.inputType,
+                amountKurus = kurus,
+                tag = chosenTag,
+                timestampMillis = timestamp,
+                monthKey = snapshot.selectedMonthKey
+            )
+            if (snapshot.showQuickStartHint) {
+                repository.setQuickStartDismissed(true)
+            }
+            _control.update {
+                it.copy(
+                    rawInput = "",
+                    pulseTick = it.pulseTick + 1
+                )
+            }
+            _effects.send(YekunUiEffect.HapticConfirm)
+            val label = if (snapshot.inputType == TransactionType.INCOME) "Gelir" else "Gider"
+            val formatted = TurkishCurrencyFormatter.formatKurus(kurus, snapshot.settings.currency.symbol)
+            _effects.send(YekunUiEffect.ShowMessage("$label kaydedildi: $formatted"))
+        }
+    }
+
+    private fun submitQuickSalary(rawAmount: String) {
+        val kurus = TurkishCurrencyFormatter.parseToKurus(rawAmount)
+        if (kurus <= 0L) {
+            emitEffect(YekunUiEffect.ShowMessage("Geçerli bir maaş tutarı girin."))
+            return
+        }
+        val snapshot = state.value
+        val timestamp = resolveTimestampForMonth(snapshot.selectedMonthKey)
+
+        viewModelScope.launch {
+            repository.addTransaction(
+                type = TransactionType.INCOME,
+                amountKurus = kurus,
+                tag = Tag(id = 0L, name = "Maaş", colorHex = 0xFF18E299L),
+                note = "Aylık maaş",
+                timestampMillis = timestamp,
+                monthKey = snapshot.selectedMonthKey
+            )
+            repository.setQuickStartDismissed(true)
+            _control.update {
+                it.copy(
+                    showQuickSalaryDialog = false,
+                    pulseTick = it.pulseTick + 1
+                )
+            }
+            _effects.send(YekunUiEffect.HapticConfirm)
+            val formatted = TurkishCurrencyFormatter.formatKurus(kurus, snapshot.settings.currency.symbol)
+            _effects.send(YekunUiEffect.ShowMessage("Maaş eklendi: $formatted"))
+        }
+    }
+
+    private fun resolveTimestampForMonth(monthKey: String): Long {
+        val selected = PeriodHelper.parseYearMonth(monthKey)
+        return if (selected == currentYearMonth) {
+            System.currentTimeMillis()
+        } else {
+            val nowTime = LocalDateTime.now().toLocalTime()
+            val clampedDay = today.dayOfMonth.coerceAtMost(selected.lengthOfMonth())
+            selected.atDay(clampedDay).atTime(nowTime).atZone(ZoneId.systemDefault()).toInstant().toEpochMilli()
+        }
+    }
+
+    private fun addCustomTag(name: String, colorHex: Long?) {
+        viewModelScope.launch {
+            repository.addTag(name, colorHex)
+                .onSuccess { created ->
+                    _control.update {
+                        it.copy(
+                            showAddTagDialog = false,
+                            selectedTagId = created.id
+                        )
+                    }
+                    _effects.send(YekunUiEffect.ShowMessage("\"${created.name}\" etiketi eklendi."))
+                }
+                .onFailure { err ->
+                    _effects.send(YekunUiEffect.ShowMessage(err.message ?: "Etiket eklenemedi."))
+                }
+        }
+    }
+
+    private fun renameTag(tagId: Long, newName: String) {
+        viewModelScope.launch {
+            repository.renameTag(tagId, newName)
+                .onSuccess {
+                    _control.update { it.copy(editingTag = null) }
+                    _effects.send(YekunUiEffect.ShowMessage("Etiket güncellendi."))
+                }
+                .onFailure { err ->
+                    _effects.send(YekunUiEffect.ShowMessage(err.message ?: "Etiket güncellenemedi."))
+                }
+        }
+    }
+
+    private fun deleteTag(tagId: Long) {
+        viewModelScope.launch {
+            repository.deleteTag(tagId)
+            _control.update {
+                it.copy(
+                    editingTag = null,
+                    selectedTagId = if (it.selectedTagId == tagId) null else it.selectedTagId,
+                    historyTagFilterId = if (it.historyTagFilterId == tagId) null else it.historyTagFilterId
+                )
+            }
+            _effects.send(YekunUiEffect.HapticDelete)
+            _effects.send(YekunUiEffect.ShowMessage("Etiket silindi."))
+        }
+    }
+
+    private fun updateTransaction(event: YekunUiEvent.UpdateTransaction) {
+        val kurus = TurkishCurrencyFormatter.parseToKurus(event.rawAmount)
+        if (kurus <= 0L) {
+            emitEffect(YekunUiEffect.ShowMessage("Tutar sıfırdan büyük olmalı."))
+            return
+        }
+        val tag = event.tagId?.let { id -> state.value.tags.firstOrNull { it.id == id } }
+        val resolvedTagName = tag?.name ?: event.original.tagName
+        val updated = event.original.copy(
+            type = event.type,
+            amountKurus = kurus,
+            tagId = tag?.id,
+            tagName = resolvedTagName,
+            note = event.note.trim()
+        )
+        viewModelScope.launch {
+            repository.updateTransaction(updated)
+            _control.update {
+                it.copy(
+                    editingTransaction = null,
+                    pulseTick = it.pulseTick + 1
+                )
+            }
+            _effects.send(YekunUiEffect.HapticConfirm)
+            _effects.send(YekunUiEffect.ShowMessage("İşlem güncellendi."))
+        }
+    }
+
+    private fun deleteTransaction(transaction: Transaction) {
+        viewModelScope.launch {
+            repository.deleteTransaction(transaction.id)
+            _control.update {
+                it.copy(
+                    editingTransaction = null,
+                    pulseTick = it.pulseTick + 1
+                )
+            }
+            _effects.send(YekunUiEffect.HapticDelete)
+            _effects.send(
+                YekunUiEffect.ShowUndoDelete(
+                    transaction = transaction,
+                    message = "${transaction.tagName} kaydı silindi."
+                )
+            )
+        }
+    }
+
+    private fun undoDelete(transaction: Transaction) {
+        viewModelScope.launch {
+            repository.restoreTransaction(transaction)
+            _control.update { it.copy(pulseTick = it.pulseTick + 1) }
+            _effects.send(YekunUiEffect.ShowMessage("Kayıt geri alındı."))
+        }
+    }
+
+    private fun exportCsv() {
+        val snapshot = state.value
+        viewModelScope.launch {
+            val csv = repository.exportCsv(
+                currencySymbol = snapshot.settings.currency.symbol,
+                transactionsOverride = null
+            )
+            val fileName = "yekun_kasa_${snapshot.selectedMonthKey}.csv"
+            _effects.send(YekunUiEffect.ShareCsv(fileName = fileName, content = csv))
+        }
+    }
+
+    private fun exportJson() {
+        val snapshot = state.value
+        viewModelScope.launch {
+            val json = repository.exportLast12MonthsJson(currentYearMonth)
+            val fileName = "yekun_yedek_${snapshot.selectedMonthKey}.json"
+            _effects.send(YekunUiEffect.ShareJson(fileName = fileName, content = json))
+        }
+    }
+
+    private fun importJson(jsonText: String) {
+        viewModelScope.launch {
+            repository.importBackupJson(jsonText)
+                .onSuccess { count ->
+                    _control.update { it.copy(pulseTick = it.pulseTick + 1) }
+                    _effects.send(YekunUiEffect.HapticConfirm)
+                    _effects.send(YekunUiEffect.ShowMessage("$count kayıt başarıyla içe aktarıldı."))
+                }
+                .onFailure { err ->
+                    _effects.send(YekunUiEffect.ShowMessage("Yedek okunamadı: ${err.message}"))
+                }
+        }
+    }
+
+    private fun resetAllData() {
+        viewModelScope.launch {
+            repository.resetAllData()
+            _control.update {
+                LocalUiControl(
+                    selectedMonthKey = initialMonthKey,
+                    pulseTick = it.pulseTick + 1
+                )
+            }
+            _effects.send(YekunUiEffect.HapticDelete)
+            _effects.send(YekunUiEffect.ShowMessage("Tüm veriler sıfırlandı."))
+        }
+    }
+
+    private fun requestSafBackupSave() {
+        viewModelScope.launch {
+            runCatching { backupRepository.exportBackupJson() }
+                .onSuccess { json ->
+                    _effects.send(
+                        YekunUiEffect.LaunchSafSave(
+                            suggestedFileName = BackupValidator.defaultBackupFileName(),
+                            jsonContent = json
+                        )
+                    )
+                }
+                .onFailure { err ->
+                    _effects.send(
+                        YekunUiEffect.ShowMessage(
+                            "Yedek oluşturulamadı: ${err.message ?: "bilinmeyen hata"}"
+                        )
+                    )
+                }
+        }
+    }
+
+    private fun previewRestore(rawJson: String, source: String) {
+        viewModelScope.launch {
+            backupRepository.parseAndPreview(rawJson)
+                .onSuccess { (payload, preview) ->
+                    _control.update {
+                        it.copy(
+                            pendingRestorePayload = payload,
+                            pendingRestorePreview = preview,
+                            pendingRestoreSource = source
+                        )
+                    }
+                }
+                .onFailure { err ->
+                    _effects.send(
+                        YekunUiEffect.ShowMessage(
+                            err.message ?: "Yedek dosyası okunamadı."
+                        )
+                    )
+                }
+        }
+    }
+
+    private fun backupToDrive(accessToken: String, isRetry: Boolean) {
+        viewModelScope.launch {
+            _control.update {
+                it.copy(
+                    isDriveBusy = true,
+                    driveBusyMessage = "Google Drive'a yedekleniyor..."
+                )
+            }
+            backupRepository.uploadBackupToDrive(accessToken)
+                .onSuccess {
+                    _control.update {
+                        it.copy(isDriveBusy = false, driveBusyMessage = null)
+                    }
+                    _effects.send(
+                        YekunUiEffect.ShowMessage("Google Drive'a yedeklendi.")
+                    )
+                }
+                .onFailure { err ->
+                    handleDriveError(err, isRetry, DrivePendingAction.BACKUP)
+                }
+        }
+    }
+
+    private fun restoreFromDrive(accessToken: String, isRetry: Boolean) {
+        viewModelScope.launch {
+            _control.update {
+                it.copy(
+                    isDriveBusy = true,
+                    driveBusyMessage = "Google Drive'dan yedek indiriliyor..."
+                )
+            }
+            backupRepository.downloadBackupFromDrive(accessToken)
+                .onSuccess { (_, jsonText) ->
+                    _control.update {
+                        it.copy(isDriveBusy = false, driveBusyMessage = null)
+                    }
+                    backupRepository.parseAndPreview(jsonText)
+                        .onSuccess { (payload, preview) ->
+                            _control.update {
+                                it.copy(
+                                    pendingRestorePayload = payload,
+                                    pendingRestorePreview = preview,
+                                    pendingRestoreSource = "Google Drive"
+                                )
+                            }
+                        }
+                        .onFailure { err ->
+                            _effects.send(
+                                YekunUiEffect.ShowMessage(
+                                    err.message ?: "Yedek dosyası okunamadı."
+                                )
+                            )
+                        }
+                }
+                .onFailure { err ->
+                    handleDriveError(err, isRetry, DrivePendingAction.RESTORE)
+                }
+        }
+    }
+
+    private suspend fun handleDriveError(
+        error: Throwable,
+        isRetry: Boolean,
+        action: DrivePendingAction
+    ) {
+        _control.update { it.copy(isDriveBusy = false, driveBusyMessage = null) }
+        if (error is DriveClientException.Unauthorized && !isRetry) {
+            _effects.send(YekunUiEffect.RequestDriveTokenRefresh(action))
+        } else {
+            _effects.send(
+                YekunUiEffect.ShowMessage(
+                    error.message ?: "Google Drive işlemi başarısız oldu."
+                )
+            )
+        }
+    }
+
+    private fun connectDrive(accessToken: String) {
+        viewModelScope.launch {
+            backupRepository.refreshDriveMetadata(accessToken)
+                .onSuccess { meta ->
+                    _control.update { it.copy(isDriveBusy = false, driveBusyMessage = null) }
+                    val message = if (meta != null) {
+                        "Google Drive bağlandı. Mevcut yedek bulundu."
+                    } else {
+                        "Google Drive bağlandı."
+                    }
+                    _effects.send(YekunUiEffect.ShowMessage(message))
+                }
+                .onFailure { err ->
+                    _control.update { it.copy(isDriveBusy = false, driveBusyMessage = null) }
+                    _effects.send(
+                        YekunUiEffect.ShowMessage(
+                            "Google Drive bağlandı (yedek bilgisi alınamadı: ${err.message})."
+                        )
+                    )
+                }
+        }
+    }
+
+    private fun disconnectDrive() {
+        viewModelScope.launch {
+            backupRepository.clearDriveState()
+            _control.update { it.copy(isDriveBusy = false, driveBusyMessage = null) }
+            _effects.send(YekunUiEffect.ShowMessage("Google Drive bağlantısı kesildi."))
+        }
+    }
+
+    private fun driveAuthFailed(message: String) {
+        _control.update { it.copy(isDriveBusy = false, driveBusyMessage = null) }
+        emitEffect(YekunUiEffect.ShowMessage(message))
+    }
+
+    private fun confirmRestore(mode: BackupRestoreMode) {
+        val payload = _control.value.pendingRestorePayload
+        if (payload == null) {
+            clearPendingRestore()
+            return
+        }
+        viewModelScope.launch {
+            backupRepository
+                .restore(
+                    payload = payload,
+                    mode = mode,
+                    applySettings = mode == BackupRestoreMode.REPLACE_ALL
+                )
+                .onSuccess { result ->
+                    _control.update {
+                        it.copy(
+                            pendingRestorePayload = null,
+                            pendingRestorePreview = null,
+                            pendingRestoreSource = null,
+                            pulseTick = it.pulseTick + 1
+                        )
+                    }
+                    _effects.send(YekunUiEffect.HapticConfirm)
+                    val message = when (result.mode) {
+                        BackupRestoreMode.REPLACE_ALL ->
+                            "${result.insertedTransactions} işlem geri yüklendi."
+                        BackupRestoreMode.MERGE_MISSING ->
+                            "${result.insertedTransactions} işlem geri yüklendi, " +
+                                "${result.skippedTransactions} mevcut kayıt atlandı."
+                    }
+                    _effects.send(YekunUiEffect.ShowMessage(message))
+                }
+                .onFailure { err ->
+                    clearPendingRestore()
+                    _effects.send(
+                        YekunUiEffect.ShowMessage(
+                            "Geri yükleme başarısız: ${err.message ?: "bilinmeyen hata"}"
+                        )
+                    )
+                }
+        }
+    }
+
+    private fun clearPendingRestore() {
+        _control.update {
+            it.copy(
+                pendingRestorePayload = null,
+                pendingRestorePreview = null,
+                pendingRestoreSource = null
+            )
+        }
+    }
+
+    private fun emitEffect(effect: YekunUiEffect) {
+        viewModelScope.launch { _effects.send(effect) }
+    }
+
+    class Factory(
+        private val repository: YekunRepository,
+        private val backupRepository: BackupRepository
+    ) : ViewModelProvider.Factory {
+        @Suppress("UNCHECKED_CAST")
+        override fun <T : ViewModel> create(modelClass: Class<T>): T {
+            return YekunViewModel(repository, backupRepository) as T
+        }
+    }
+}
