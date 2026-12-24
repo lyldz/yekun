@@ -1,24 +1,183 @@
-<img src="assets/icon.svg" width="64" height="64" alt="">
+<div align="center">
+
+<img src="assets/icon.svg" width="96" height="96" alt="Yekün logosu">
 
 # Yekün
 
-Created in [T3 Code](https://t3.codes).
+**Çevrimdışı, reklamsız, düz mantık gelir-gider ve kasa takip uygulaması — Android için.**
 
-## Hakkında
+[![Sürüm](https://img.shields.io/github/v/release/lyldz/yekun?label=s%C3%BCr%C3%BCm)](https://github.com/lyldz/yekun/releases)
+![Platform](https://img.shields.io/badge/platform-Android%208.0%2B-3DDC84?logo=android&logoColor=white)
+![Kotlin](https://img.shields.io/badge/Kotlin-2.1.21-7F52FF?logo=kotlin&logoColor=white)
+![Jetpack Compose](https://img.shields.io/badge/Jetpack%20Compose-Material%203-4285F4?logo=jetpackcompose&logoColor=white)
 
-Yekün, gelir ve giderlerinizi kuruş hassasiyetinde (`Long`) takip etmenizi sağlayan Android uygulamasıdır. Veriler cihazda Room ve DataStore ile saklanır. Uygulama ayrıca JSON dosyasıyla yerel yedekleme/geri yükleme ve Google Drive API v3 (`appDataFolder`) üzerinden isteğe bağlı bulut yedeklemesi sunar.
+</div>
 
-## Google Cloud Console OAuth Kurulumu
+---
+
+## Genel Bakış
+
+**Yekün**, günlük gelir ve giderlerini tek ekranda, hesap makinesi rahatlığıyla kaydetmek isteyenler için tasarlanmış sade bir Android uygulamasıdır. Karmaşık bütçe planları, günlük harcama limitleri veya sosyal özellikler yerine tek bir işe odaklanır: kasadaki parayı dürüst ve net biçimde göstermek.
+
+- **Kimin için?** Günlük harcamalarını ve gelirlerini hızlıca not etmek isteyen, Buckwheat ergonomisini seven, verisini kendi cihazında tutmayı tercih eden kullanıcılar.
+- **Hangi sorunu çözer?** Düz mantıkla **KASADA KALAN = Toplam Gelir − Toplam Gider** hesabını tek bakışta gösterir; günlük harcama limitine bölme YOK. Hesap makinesi benzeri tuş takımıyla kuruş hassasiyetinde (`Long`) gider/gelir kaydı eklemenizi, geçmişi düzenlemenizi ve dönem raporunu görmenizi sağlar.
+- **Mahremiyet:** İşlem ve etiketler cihazdaki Room veritabanında (`yekun.db`, şema v2), ayarlar DataStore'da (`yekun_settings`), Drive bağlantı bilgileri `yekun_backup_prefs` içinde saklanır. Bu veriler `backup_rules.xml` ve `data_extraction_rules.xml` ile Android'in otomatik bulut yedeği ve cihaz aktarımı kapsamına dahildir. Yeni cihaza taşımak için isteğe bağlı olarak Android SAF ile JSON dosyası yedeği ya da yalnızca kendi Google hesabınızın gizli `appDataFolder` alanına Google Drive yedeği alabilirsiniz; zorunlu bulut hesabı yoktur.
+
+### Ekran Görüntüleri
+
+<!-- Ekran görüntüsü buraya eklenecek -->
+
+### Kapsam Dışı (Asla Eklenmeyecekler)
+
+- Günlük harcama limitine bölme, kategori limitleri veya karmaşık bütçe planları
+- Reklam, abonelik, takipçi, sosyal akış veya liderlik tablosu
+- Zorunlu bulut hesabı, dış sunucu bağımlılığı veya yapay zekâ koç
+
+---
+
+## Özellikler
+
+### Hesap Makinesi Ana Ekranı
+- 4×4 Buckwheat tuş takımı düzeni: `7 8 9 ⌫`, `4 5 6`, `1 2 3`, `0 ,` ve üç satıra yayılan `✓` onay tuşu.
+- Geri silme tuşuna **uzun basarak** tüm girişi temizleme; kısa basışta son karakteri silme.
+- `Long` kuruş hassasiyetiyle tutar girişi (en fazla 10 tam hane ve 2 ondalık hane), `tr-TR` biçimlendirme (binlik `.`, ondalık `,`) ve `−` / `+` işaretleri.
+- Tuş basışlarında, onaylama ve silme işlemlerinde haptik geri bildirim (ayarlardan kapatılabilir).
+- `Gider (−)` / `Gelir (+)` geçişi; tek dokunuşla etiket seçimi ve renk paletli özel etiket ekleme (`+`, en fazla 24 karakter).
+- İlk açılışta boş kasa için "Maaşını girerek başla" ipucu ve hızlı maaş ekleme; ipucu kapatılabilir.
+
+### Temalar ve OLED Parıltı
+- Üç tema modu: **Buckwheat Açık** (sıcak krem zemin, adaçayı yeşili vurgu), **Işıl Işıl OLED Koyu** (`#000000` saf siyah zemin, parlayan bakiye) ve **Sistem / Dinamik** (Android 12+ duvar kağıdı renkleriyle uyumlu Material You; alt sürümlerde sistem açık/koyu moduna göre Buckwheat/OLED).
+- Açılıp kapatılabilir radial parıltı: koyu temada bakiye metninin arkasında geniş dış halka ve sıkı iç çekirdek ışıması, dikey degrade metin ve yumuşak gölge.
+- Bakiye durumuna göre renk vurgusu: sağlıklı (yeşil), uyarı (kalan gelirin %20'si veya altı, sarı) ve negatif (kırmızı).
+- İşlem eklendiğinde, düzenlendiğinde veya silindiğinde bakiye metninde kısa nabız animasyonu.
+
+### Geçmiş ve 12 Aylık Arşiv
+- Ana ekrandaki tutamaçtan aşağı çekerek veya dokunarak açılan Geçmiş katmanı; sağ alttaki yüzen `↓` düğmesiyle kapatılır.
+- Son 12 ayı gösteren yatay ay seçici; farklı yıla ait aylarda kısa yıl son eki gösterilir.
+- Dönem filtresi: **Aktif Ay**, **Son 7 Gün**, **Son 14 Gün** ve **Başlangıçtan Beri**.
+- Dönem özet kartı: toplam gelir, toplam gider, kalan tutar, tarih aralığı ve geçen gün sayısı.
+- Güne göre gruplanmış işlem listesi; günlük net toplam ve işlem başlığı altında isteğe bağlı not.
+- İşleme dokunarak tür, tutar, etiket ve not düzenleme veya silme; silinen kayıt için Snackbar üzerinden **Geri Al**.
+- Rapordaki etiket satırına dokununca gelen etiket filtresi ve başlıktaki filtre çipini kapatma.
+
+### Bütçe, Etiket Raporu ve CSV
+- Ana ekrandaki cüzdan düğmesiyle açılan **Bütçe ve Rapor** sayfası.
+- Dokunma veya yatay kaydırmayla **Harcanan / Kalan** arasında geçiş yapan özet kartı; yüzde rozeti ve kalan bakiye vurgusu.
+- Kalan bütçe oranını gösteren dairesel ilerleme halkası ve seçili aydaki `geçen gün / toplam gün` bilgisi.
+- Gider işlemlerinin etiket dağılımı: renk noktası, işlem adedi, tutar, yüzde ve oran çubuğu; satıra tıklayınca Geçmiş ilgili etiketle filtrelenir.
+- Etkileşimli 12 aylık `Canvas` sütun grafiği: gelir/gider çiftleri, seçili ay vurgusu ve aya dokunarak aktif ayı değiştirme.
+- **Dönem Özeti** penceresi ve seçili dönemin özetini Android paylaşım menüsüyle metin olarak paylaşma.
+- Tüm işlemlerin UTF-8 BOM'lu, noktalı virgülle ayrılmış Excel uyumlu CSV dışa aktarımı (`Tarih;Ay;Tür;Etiket;Tutar (₺);Tutar (Kuruş);Not`) ve `FileProvider` ile paylaşım.
+
+### Güvenli Yedekleme ve Geri Yükleme
+- `kotlinx.serialization` ile sürümlenmiş JSON yedeği (`schemaVersion` = 1; uygulama sürümü, tarih, para birimi, tema, parıltı ayarı, etiketler ve `uuid`'li işlemler). Yedek doğrulaması tutar, tarih, `uuid`, `YYYY-AA` ay anahtarı, işlem türü ve etiket adını denetler; ileri şema sürümlerini reddeder.
+- Android SAF (Storage Access Framework) ile **Dosyaya Kaydet (JSON)** ve **Dosyadan Geri Yükle (JSON)**; depolama izni istenmez, önerilen dosya adı `yekun-yedek-YYYY-MM-DD.json` biçimindedir.
+- Geri yükleme öncesi önizleme (yedek tarihi, işlem/etiket/ay sayısı) ve iki adımlı onay.
+- İki geri yükleme modu: varsayılan **`MERGE_MISSING`** (yalnızca eksik kayıtları ekler; `uuid` ve tarih+tutar+etiket parmak iziyle tekrarları atlar) ve **`REPLACE_ALL`** (mevcut işlem ve etiketleri silip yedeği yükler, para birimi/tema/parıltı ayarlarını da uygular).
+- Geri yükleme `Room` `withTransaction` içinde atomiktir; herhangi bir adımda hata olursa tüm değişiklikler geri alınır. `uuid` sütunu şema v2'de benzersiz dizinle korunur.
+- İsteğe bağlı Google Drive yedeği: `appDataFolder` içinde `yekun_backup_v1.json` dosyası; OkHttp ile Drive API v3, `Identity.getAuthorizationClient` ile yetkilendirme, bağlantı keserken `revokeAccess`; 401 hatasında belirteci yenileyip bir kez yeniden dener.
+- Drive kartında son yedek tarihi ve dosya boyutu gösterilir; Drive'dan gelen yedek indirilip doğrulandıktan sonra aynı onay akışına sunulur.
+- Ayarlardan iki aşamalı onayla **Tüm Verileri Sıfırla** (işlemleri ve özel etiketleri kalıcı olarak siler).
+
+---
+
+## Teknoloji Yığını ve Mimari
+
+| Katman | Teknoloji |
+|---|---|
+| Dil / Arayüz | Kotlin 2.1.21 · Jetpack Compose (BOM 2025.06.01) · Material 3 |
+| Veri | Room 2.8.5 (KSP 2.1.21-2.0.2, şema v2) · Jetpack DataStore Preferences 1.1.1 · `kotlinx.serialization` 1.8.1 |
+| Bulut / Ağ | OkHttp 4.12.0 · Google Drive API v3 (`appDataFolder`) · `play-services-auth` 21.4.0 |
+| Derleme | Android Gradle Plugin 8.11.1 · Gradle 8.14.3 (wrapper) · JDK 17 |
+| Test | JUnit 4 · Robolectric 4.15.1 · AndroidX Test 1.6.1 · `kotlinx-coroutines-test` 1.10.2 |
+
+```mermaid
+flowchart TD
+    UI["ui/ · Compose ekranları<br/>(Hesap Makinesi, Geçmiş, Rapor, Ayarlar)"] --> VM[YekunViewModel]
+    UI --> Auth["DriveAuthManager<br/>Identity.getAuthorizationClient"]
+    Auth -.->|"erişim belirteci"| VM
+    UI -.->|"SAF OpenDocument / CreateDocument"| SAF["Android SAF"]
+    SAF --> VM
+    VM --> Repo[YekunRepository]
+    VM --> Backup[BackupRepository]
+    VM --> Domain["domain/<br/>LedgerCalculator · TurkishCurrencyFormatter<br/>PeriodHelper · DataPortability"]
+    Repo --> DB[("Room v2 · yekun.db<br/>transactions (uuid) · tags")]
+    Repo --> Settings[("SettingsDataStore<br/>yekun_settings")]
+    Backup --> DB
+    Backup --> Settings
+    Backup --> Prefs[("BackupPreferences<br/>yekun_backup_prefs")]
+    Backup --> DriveClient["GoogleDriveBackupClient<br/>OkHttp · Drive API v3"]
+    DriveClient -.->|"appDataFolder"| Drive[("Google Drive")]
+```
+
+```text
+yekun/
+├── app/
+│   ├── build.gradle.kts
+│   ├── proguard-rules.pro
+│   ├── schemas/com.lyldz.yekun.data.db.YekunDatabase/2.json
+│   └── src/
+│       ├── main/java/com/lyldz/yekun/
+│       │   ├── data/          # Room, DataStore, YekunRepository
+│       │   │   ├── backup/    # BackupRepository, doğrulayıcı, Drive istemcisi/yetkilendirme
+│       │   │   └── db/        # Entities, YekunDao, YekunDatabase (v2)
+│       │   ├── domain/        # Modeller, hesaplamalar, dönem, CSV/JSON
+│       │   ├── ui/            # Compose ekranları, bileşenler, tema, ViewModel
+│       │   ├── MainActivity.kt
+│       │   └── YekunApplication.kt
+│       ├── main/res/          # Vektör ikonlar, yedekleme kuralları, metinler
+│       └── test/              # JUnit + Robolectric birim testleri
+├── assets/icon.svg
+├── gradle/libs.versions.toml  # Sürüm kataloğu
+└── README.md
+```
+
+---
+
+## Kurulum
+
+### Önkoşullar
+
+| Gereksinim | Sürüm |
+|---|---|
+| JDK | 17 |
+| Android SDK | `compileSdk` / `targetSdk` 35 |
+| Çalışma ortamı | Android 8.0 (API 26) ve üzeri |
+| Gradle | Wrapper ile gelir (8.14.3), ayrıca kurmanız gerekmez |
+
+### Hazır APK ile
+
+[Releases](https://github.com/lyldz/yekun/releases) sayfasından en son APK'yı indirip kurun (ilk sürüm `v100.01`).
+
+### Kaynaktan derleme
+
+```bash
+git clone https://github.com/lyldz/yekun.git
+cd yekun
+
+# Debug APK
+./gradlew assembleDebug
+# Çıktı: app/build/outputs/apk/debug/app-debug.apk
+
+# Birim testleri
+./gradlew testDebugUnitTest
+```
+
+Android SDK konumu `local.properties` içindeki `sdk.dir` ile veya `ANDROID_HOME` ortam değişkeniyle tanımlanır (`local.properties` git'e eklenmez).
+
+---
+
+## Google Cloud Console OAuth Kurulumu (`appDataFolder`)
 
 Google Drive yedeklemesi, Google Identity Authorization API ve `https://www.googleapis.com/auth/drive.appdata` kapsamıyla yalnızca uygulamanın kendi gizli Drive klasörüne (`appDataFolder`) erişir. `google-services.json` gerekmez.
 
 1. [Google Cloud Console](https://console.cloud.google.com/) üzerinde bir proje oluşturun veya mevcut projeyi seçin.
 2. **APIs & Services → Library** bölümünden **Google Drive API**'yi etkinleştirin.
-3. **APIs & Services → OAuth consent screen** bölümünde uygulama adı, destek e-postası ve geliştirici bilgilerini doldurun. Kapsam olarak `https://www.googleapis.com/auth/drive.appdata` (`drive.appdata`) ekleyin; uygulamayı test veya yayın (production) moduna alın.
+3. **APIs & Services → OAuth consent screen** bölümünde uygulama adı, destek e-postası ve geliştirici bilgilerini doldurun. Kapsam olarak `https://www.googleapis.com/auth/drive.appdata` ekleyin; uygulamayı test veya yayın (production) moduna alın.
 4. **APIs & Services → Credentials → Create Credentials → OAuth client ID** adımlarını izleyin ve tür olarak **Android** seçin:
    - **Package name:** `com.lyldz.yekun`
    - **SHA-1 certificate fingerprint:** aşağıdaki komutlarla aldığınız parmak izi.
-5. Debug ve release imzaları farklı SHA-1 ürettiği için her biri için ayrı bir Android OAuth istemcisi oluşturun.
+5. Debug ve release imzaları farklı SHA-1 ürettiği için her biri için ayrı bir Android OAuth istemcisi oluşturun. Farklı bir makinede debug imzası değişirse yeni istemci gerekir.
 
 ### SHA-1 Parmak İzini Alma
 
@@ -40,4 +199,37 @@ keytool -list -v \
   -alias <alias-adiniz>
 ```
 
-Çıktıdaki `SHA1` (veya `SHA-1`) satırındaki değeri (`AA:BB:CC:...`) Google Cloud Console'daki ilgili Android OAuth istemcisine ekleyin. İmza değiştiğinde (ör. farklı makine veya keystore) yeni bir OAuth istemcisi tanımlanması gerekir.
+Çıktıdaki `SHA1` (veya `SHA-1`) satırındaki değeri (`AA:BB:CC:...`) Google Cloud Console'daki ilgili Android OAuth istemcisine ekleyin. Google Drive yetkilendirmesi için cihazda Google Play Hizmetleri'nin güncel ve etkin olması gerekir.
+
+---
+
+## Kullanım ve Yapılandırma
+
+1. Uygulamayı açın; isterseniz "Maaşını girerek başla" ipucuyla seçili aya başlangıç geliri ekleyin ya da doğrudan `Gider (−)` / `Gelir (+)` seçip tuş takımından tutar girerek `✓` ile kaydedin.
+2. Ana ekranda **KASADA KALAN** tutarını, altında toplam gelir/gideri izleyin; tutamacı aşağı çekerek **Geçmiş**'i, cüzdan düğmesiyle **Bütçe ve Rapor**'u, dişli düğmesiyle **Ayarlar**'ı açın.
+3. Geçmiş'te 12 aylık şeritten ay seçin veya dönem filtresini değiştirin; bir işleme dokunarak düzenleyin ya da silin (silme sonrası **Geri Al**).
+
+Başlıca ayarlar (varsayılanlar koddan alınmıştır):
+
+| Ayar | Varsayılan | Aralık / Seçenekler |
+|---|---|---|
+| Tema | `Işıl Işıl OLED Koyu` | Buckwheat Açık, Işıl Işıl OLED Koyu, Sistem / Dinamik |
+| Parıltı Efekti | Açık | Açık / Kapalı |
+| Para Birimi | `₺` (Türk Lirası) | `₺`, `$`, `€`, `£` |
+| Haptik Geri Bildirim | Açık | Açık / Kapalı |
+
+Ayarlar ekranındaki **Etiket Yönetimi** bölümünden etiket ekleyebilir, adını değiştirebilir veya silebilirsiniz (silinen etikete ait geçmiş kayıtlar korunur). **Yedekleme ve Geri Yükleme** bölümünde Google Drive bağlantısı, cihaz içi SAF JSON yedeği, CSV dışa aktarımı ve iki adımlı **Tüm Verileri Sıfırla** işlemi bulunur.
+
+### İzinler
+
+`AndroidManifest.xml`'de yalnızca `INTERNET` ve `ACCESS_NETWORK_STATE` tanımlıdır (yalnızca isteğe bağlı Google Drive yedeği için; depolama izni yok!). Dosya yedekleme ve CSV paylaşımı Android SAF ve `FileProvider` üzerinden yürür. Otomatik bulut yedeği ve cihaz aktarımı kuralları `backup_rules.xml` ve `data_extraction_rules.xml` içinde tanımlıdır.
+
+---
+
+## Yol Haritası
+
+Depoda belgelenmiş açık bir yol haritası bulunmamaktadır. Geliştirme geçmişi için [etiketlere](https://github.com/lyldz/yekun/tags) (`v100.01`) ve commit geçmişine bakabilirsiniz.
+
+## Lisans
+
+Lisans belirtilmemiş. Depoda bir `LICENSE` dosyası bulunmamaktadır.
