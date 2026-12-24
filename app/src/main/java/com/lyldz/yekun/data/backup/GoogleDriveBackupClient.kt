@@ -51,6 +51,25 @@ private data class DriveUploadMetadata(
     val mimeType: String
 )
 
+@Serializable
+private data class DriveErrorEnvelope(
+    val error: DriveErrorDetail? = null
+)
+
+@Serializable
+private data class DriveErrorDetail(
+    val code: Int? = null,
+    val message: String? = null,
+    val status: String? = null,
+    val errors: List<DriveErrorItem> = emptyList()
+)
+
+@Serializable
+private data class DriveErrorItem(
+    val reason: String? = null,
+    val message: String? = null
+)
+
 class GoogleDriveBackupClient(
     private val httpClient: OkHttpClient = OkHttpClient(),
     private val json: Json = YekunBackupJson
@@ -145,7 +164,7 @@ class GoogleDriveBackupClient(
                 if (response.isSuccessful) {
                     Result.success(bodyText)
                 } else {
-                    Result.failure(mapHttpError(response.code))
+                    Result.failure(mapHttpError(response.code, bodyText))
                 }
             }
         } catch (e: IOException) {
@@ -172,16 +191,12 @@ class GoogleDriveBackupClient(
             throw DriveClientException.ApiError(0, "Google Drive yanıtı okunamadı.")
         }
 
-    private fun mapHttpError(code: Int): DriveClientException = when (code) {
+    private fun mapHttpError(code: Int, bodyText: String): DriveClientException = when (code) {
         401 -> DriveClientException.Unauthorized(
             "Google erişim izni geçersiz veya süresi dolmuş. " +
                 "Lütfen Google hesabınıza yeniden bağlanın."
         )
-        403 -> DriveClientException.ApiError(
-            code = 403,
-            message = "Google Drive erişimi reddedildi veya depolama alanı kotası doldu. " +
-                "Lütfen Google hesabınızın izinlerini ve Drive kotanızı kontrol edin."
-        )
+        403 -> mapForbiddenError(bodyText)
         404 -> DriveClientException.NotFound(
             "Google Drive üzerinde yedek dosyası bulunamadı."
         )
@@ -198,6 +213,53 @@ class GoogleDriveBackupClient(
             code = code,
             message = "Google Drive işlemi başarısız oldu (HTTP $code)."
         )
+    }
+
+    private fun mapForbiddenError(bodyText: String): DriveClientException {
+        val error = runCatching {
+            json.decodeFromString<DriveErrorEnvelope>(bodyText)
+        }.getOrNull()?.error
+
+        val reason = error?.errors?.firstOrNull()?.reason
+        val detailMessage = error?.message
+        val itemMessage = error?.errors?.firstOrNull()?.message
+        val combinedText = listOfNotNull(reason, detailMessage, itemMessage)
+            .joinToString(" ")
+            .lowercase()
+        val mentionsScopes = combinedText.contains("scope") ||
+            combinedText.contains("insufficient")
+
+        val message = when {
+            reason == "accessNotConfigured" ||
+                detailMessage?.contains("has not been used in project", ignoreCase = true) == true ||
+                detailMessage?.contains("disabled", ignoreCase = true) == true ->
+                "Google Drive API bu Google Cloud projesinde henüz etkinleştirilmemiş (403). " +
+                    "Google Cloud Console → APIs & Services → Library → Google Drive API → " +
+                    "Enable yapıp birkaç dakika sonra tekrar deneyin."
+            reason == "insufficientPermissions" ||
+                reason == "insufficientFilePermissions" ||
+                (error?.status == "PERMISSION_DENIED" && mentionsScopes) ->
+                "Google Drive izni (drive.appdata) eksik veya onaylanmamış (403). " +
+                    "Bağlantıyı Kes deyip tekrar bağlanarak Drive iznini onaylayın."
+            reason == "storageQuotaExceeded" ->
+                "Google Drive depolama alanı kotanız dolmuş (403)."
+            reason == "userRateLimitExceeded" || reason == "rateLimitExceeded" ->
+                "Google Drive istek sınırı aşıldı (403). Biraz sonra tekrar deneyin."
+            else -> {
+                val detail = (reason ?: detailMessage ?: itemMessage)
+                    ?.trim()
+                    ?.takeIf { it.isNotEmpty() }
+                    ?.take(160)
+                if (detail != null) {
+                    "Google Drive erişimi reddedildi (403: $detail)."
+                } else {
+                    "Google Drive erişimi reddedildi veya depolama alanı kotası doldu. " +
+                        "Lütfen Google hesabınızın izinlerini ve Drive kotanızı kontrol edin."
+                }
+            }
+        }
+
+        return DriveClientException.ApiError(code = 403, message = message)
     }
 
     private fun DriveFileDto.toMetadata(): DriveBackupMetadata = DriveBackupMetadata(

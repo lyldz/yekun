@@ -14,16 +14,28 @@ android {
         applicationId = "com.lyldz.yekun"
         minSdk = 26
         targetSdk = 35
-        versionCode = 10001
-        versionName = "100.01"
+        versionCode = 10002
+        versionName = "100.02"
 
         vectorDrawables {
             useSupportLibrary = true
         }
     }
 
+    signingConfigs {
+        System.getenv("KEYSTORE_FILE")?.let { file ->
+            create("release") {
+                storeFile = File(file)
+                storePassword = System.getenv("KEYSTORE_PASSWORD")
+                keyAlias = System.getenv("KEY_ALIAS")
+                keyPassword = System.getenv("KEY_PASSWORD")
+            }
+        }
+    }
+
     buildTypes {
         release {
+            signingConfigs.findByName("release")?.let { signingConfig = it }
             isMinifyEnabled = true
             isShrinkResources = true
             proguardFiles(

@@ -35,7 +35,7 @@ abstract class YekunDatabase : RoomDatabase() {
                 idsToAssign.forEach { id ->
                     db.execSQL(
                         "UPDATE transactions SET uuid = ? WHERE id = ?",
-                        arrayOf(UUID.randomUUID().toString(), id)
+                        arrayOf<Any>(UUID.randomUUID().toString(), id)
                     )
                 }
                 db.execSQL(
@@ -66,7 +66,7 @@ abstract class YekunDatabase : RoomDatabase() {
                                 INSERT OR IGNORE INTO tags (name, color_hex, is_default, sort_order)
                                 VALUES (?, ?, ?, ?)
                                 """.trimIndent(),
-                                arrayOf(tag.name, tag.colorHex, if (tag.isDefault) 1 else 0, tag.sortOrder)
+                                arrayOf<Any>(tag.name, tag.colorHex, if (tag.isDefault) 1 else 0, tag.sortOrder)
                             )
                         }
                     }

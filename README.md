@@ -6,6 +6,7 @@
 
 **Çevrimdışı, reklamsız, düz mantık gelir-gider ve kasa takip uygulaması — Android için.**
 
+[![CI](https://github.com/lyldz/yekun/actions/workflows/ci.yml/badge.svg)](https://github.com/lyldz/yekun/actions/workflows/ci.yml)
 [![Sürüm](https://img.shields.io/github/v/release/lyldz/yekun?label=s%C3%BCr%C3%BCm)](https://github.com/lyldz/yekun/releases)
 ![Platform](https://img.shields.io/badge/platform-Android%208.0%2B-3DDC84?logo=android&logoColor=white)
 ![Kotlin](https://img.shields.io/badge/Kotlin-2.1.21-7F52FF?logo=kotlin&logoColor=white)
