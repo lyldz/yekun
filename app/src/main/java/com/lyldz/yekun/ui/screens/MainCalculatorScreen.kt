@@ -56,6 +56,7 @@ import com.lyldz.yekun.domain.TransactionType
 import com.lyldz.yekun.domain.TurkishCurrencyFormatter
 import com.lyldz.yekun.ui.YekunUiEvent
 import com.lyldz.yekun.ui.YekunUiState
+import com.lyldz.yekun.ui.UpdateBanner
 import com.lyldz.yekun.ui.components.CalculatorKeypad
 import com.lyldz.yekun.ui.components.GlowingBalanceText
 import com.lyldz.yekun.ui.components.TagChipRow
@@ -84,6 +85,11 @@ fun MainCalculatorScreen(
             onEvent = onEvent,
             onOpenHistory = onOpenHistory,
             modifier = Modifier.fillMaxWidth()
+        )
+        UpdateBanner(
+            state = state.update,
+            onDetails = { onEvent(YekunUiEvent.SetReleaseNotesDialogVisible(true)) },
+            onDismiss = { onEvent(YekunUiEvent.DismissUpdateBanner) }
         )
         CalculatorKeypad(
             inputType = state.inputType,

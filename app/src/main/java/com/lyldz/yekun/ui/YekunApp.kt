@@ -414,6 +414,21 @@ private fun YekunAppContent(
             )
         }
 
+        if (state.update.showReleaseNotesDialog) {
+            UpdateReleaseNotesDialog(
+                state = state.update,
+                onDismiss = {
+                    viewModel.onEvent(YekunUiEvent.SetReleaseNotesDialogVisible(false))
+                },
+                onDownloadAndInstall = {
+                    viewModel.onEvent(YekunUiEvent.DownloadAndInstallUpdate)
+                },
+                onInstallReady = {
+                    viewModel.onEvent(YekunUiEvent.InstallDownloadedUpdate)
+                }
+            )
+        }
+
         if (state.showAddTagDialog) {
             AddTagDialog(
                 onDismiss = { viewModel.onEvent(YekunUiEvent.SetAddTagDialogVisible(false)) },

@@ -58,6 +58,7 @@ import com.lyldz.yekun.domain.CurrencyOption
 import com.lyldz.yekun.domain.Tag
 import com.lyldz.yekun.ui.YekunUiEvent
 import com.lyldz.yekun.ui.YekunUiState
+import com.lyldz.yekun.ui.UpdatesSettingsSection
 import com.lyldz.yekun.ui.icons.YekunIcons
 import com.lyldz.yekun.ui.theme.YekunTheme
 import java.time.Instant
@@ -152,6 +153,25 @@ fun SettingsScreen(
                 }
             }
 
+            item(key = "settings_updates") {
+                UpdatesSettingsSection(
+                    update = state.update,
+                    onCheckUpdates = { onEvent(YekunUiEvent.CheckForUpdates) },
+                    onSetAutoCheck = { enabled ->
+                        onEvent(YekunUiEvent.SetAutoUpdateCheckEnabled(enabled))
+                    },
+                    onDownloadAndInstall = {
+                        onEvent(YekunUiEvent.DownloadAndInstallUpdate)
+                    },
+                    onInstallReady = {
+                        onEvent(YekunUiEvent.InstallDownloadedUpdate)
+                    },
+                    onShowNotes = {
+                        onEvent(YekunUiEvent.SetReleaseNotesDialogVisible(true))
+                    }
+                )
+            }
+
             item(key = "settings_tags_header") {
                 Row(
                     modifier = Modifier
@@ -221,7 +241,8 @@ fun SettingsScreen(
 
             item(key = "settings_footer") {
                 Text(
-                    text = "Yekün · v${BuildConfig.VERSION_NAME} · %100 çevrimdışı kasa defteri",
+                    text = "Yekün · v${BuildConfig.VERSION_NAME} · İnternet yalnızca " +
+                        "güncelleme denetimi ve isteğe bağlı Drive yedeği için kullanılır",
                     style = MaterialTheme.typography.labelSmall,
                     color = colors.mutedText,
                     modifier = Modifier
