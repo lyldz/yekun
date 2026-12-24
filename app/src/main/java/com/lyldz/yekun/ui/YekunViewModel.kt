@@ -11,6 +11,8 @@ import com.lyldz.yekun.data.backup.BackupValidator
 import com.lyldz.yekun.data.backup.DriveBackupState
 import com.lyldz.yekun.data.backup.DriveClientException
 import com.lyldz.yekun.data.backup.YekunBackupPayload
+import com.lyldz.yekun.data.update.LatestRelease
+import com.lyldz.yekun.data.update.UpdateRepository
 import com.lyldz.yekun.domain.AppThemeMode
 import com.lyldz.yekun.domain.CurrencyOption
 import com.lyldz.yekun.domain.HistoryFilter
@@ -21,16 +23,20 @@ import com.lyldz.yekun.domain.Transaction
 import com.lyldz.yekun.domain.TransactionType
 import com.lyldz.yekun.domain.TurkishCurrencyFormatter
 import com.lyldz.yekun.domain.UserSettings
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import java.io.File
 import java.time.LocalDate
 import java.time.LocalDateTime
 import java.time.YearMonth
@@ -59,9 +65,19 @@ private data class LocalUiControl(
     val pendingRestoreSource: String? = null
 )
 
+private data class UpdateSession(
+    val phase: UpdatePhase = UpdatePhase.IDLE,
+    val release: LatestRelease? = null,
+    val progress: Float = 0f,
+    val errorMessage: String? = null,
+    val downloadedApkPath: String? = null,
+    val showReleaseNotesDialog: Boolean = false
+)
+
 class YekunViewModel(
     private val repository: YekunRepository,
-    private val backupRepository: BackupRepository
+    private val backupRepository: BackupRepository,
+    private val updateRepository: UpdateRepository
 ) : ViewModel() {
 
     private val today: LocalDate = LocalDate.now()
@@ -69,11 +85,41 @@ class YekunViewModel(
     private val initialMonthKey: String = PeriodHelper.monthKeyOf(currentYearMonth)
 
     private val _control = MutableStateFlow(LocalUiControl(selectedMonthKey = initialMonthKey))
+    private val _updateSession = MutableStateFlow(UpdateSession())
 
     private val _effects = Channel<YekunUiEffect>(Channel.BUFFERED)
     val effects: Flow<YekunUiEffect> = _effects.receiveAsFlow()
 
-    val state: StateFlow<YekunUiState> = combine(
+    private var updateCheckJob: Job? = null
+    private var updateDownloadJob: Job? = null
+
+    private val updateState: StateFlow<UpdateUiState> = combine(
+        updateRepository.preferencesState,
+        _updateSession
+    ) { prefs, session ->
+        UpdateUiState(
+            phase = session.phase,
+            latestVersionName = session.release?.versionName,
+            latestVersionCode = session.release?.versionCode ?: 0,
+            releaseNotes = session.release?.releaseNotes.orEmpty(),
+            apkSizeBytes = session.release?.apkSizeBytes ?: 0L,
+            progress = session.progress,
+            errorMessage = session.errorMessage,
+            lastCheckedAtMillis = prefs.lastCheckedAtMillis,
+            autoCheckEnabled = prefs.autoCheckEnabled,
+            dismissedVersionCode = prefs.dismissedVersionCode,
+            showBanner = session.release != null &&
+                prefs.dismissedVersionCode != session.release.versionCode,
+            showReleaseNotesDialog = session.showReleaseNotesDialog,
+            downloadedApkPath = session.downloadedApkPath
+        )
+    }.stateIn(
+        scope = viewModelScope,
+        started = SharingStarted.WhileSubscribed(5_000),
+        initialValue = UpdateUiState()
+    )
+
+    private val baseState: StateFlow<YekunUiState> = combine(
         repository.allTransactions,
         repository.allTags,
         repository.settings,
@@ -91,9 +137,30 @@ class YekunViewModel(
         )
     )
 
+    val state: StateFlow<YekunUiState> = combine(
+        baseState,
+        updateState
+    ) { base, update ->
+        base.copy(update = update)
+    }.stateIn(
+        scope = viewModelScope,
+        started = SharingStarted.WhileSubscribed(5_000),
+        initialValue = YekunUiState(
+            selectedMonthKey = initialMonthKey,
+            activeMonthPillLabel = PeriodHelper.activeMonthPillLabel(initialMonthKey, today),
+            lastTwelveMonthKeys = PeriodHelper.lastTwelveMonthKeys(currentYearMonth)
+        )
+    )
+
     init {
         viewModelScope.launch {
             repository.ensureDefaultTags()
+        }
+        viewModelScope.launch {
+            val prefs = updateRepository.preferencesState.first()
+            if (prefs.autoCheckEnabled) {
+                checkForUpdates(manual = false)
+            }
         }
     }
 
@@ -185,6 +252,15 @@ class YekunViewModel(
 
             is YekunUiEvent.SetHapticsEnabled ->
                 viewModelScope.launch { repository.setHapticsEnabled(event.enabled) }
+
+            YekunUiEvent.CheckForUpdates -> checkForUpdates(manual = true)
+            YekunUiEvent.DownloadAndInstallUpdate -> downloadAndInstallUpdate()
+            YekunUiEvent.InstallDownloadedUpdate -> installDownloadedUpdate()
+            YekunUiEvent.DismissUpdateBanner -> dismissUpdateBanner()
+            is YekunUiEvent.SetAutoUpdateCheckEnabled ->
+                viewModelScope.launch { updateRepository.setAutoCheckEnabled(event.enabled) }
+            is YekunUiEvent.SetReleaseNotesDialogVisible ->
+                _updateSession.update { it.copy(showReleaseNotesDialog = event.visible) }
 
             YekunUiEvent.RequestExportCsv -> exportCsv()
             YekunUiEvent.RequestExportJson -> exportJson()
@@ -744,17 +820,147 @@ class YekunViewModel(
         }
     }
 
+    private fun checkForUpdates(manual: Boolean) {
+        if (updateCheckJob?.isActive == true) return
+        updateCheckJob = viewModelScope.launch {
+            _updateSession.update { it.copy(phase = UpdatePhase.CHECKING, errorMessage = null) }
+            val result = updateRepository.checkForUpdate()
+            result.fold(
+                onSuccess = { release ->
+                    if (release == null) {
+                        _updateSession.update {
+                            it.copy(
+                                phase = UpdatePhase.IDLE,
+                                release = null,
+                                progress = 0f,
+                                errorMessage = null,
+                                downloadedApkPath = null,
+                                showReleaseNotesDialog = false
+                            )
+                        }
+                    } else {
+                        _updateSession.update {
+                            it.copy(
+                                phase = UpdatePhase.AVAILABLE,
+                                release = release,
+                                progress = 0f,
+                                errorMessage = null,
+                                downloadedApkPath = null,
+                                showReleaseNotesDialog = false
+                            )
+                        }
+                    }
+                },
+                onFailure = { error ->
+                    if (error is CancellationException) throw error
+                    _updateSession.update {
+                        if (manual) {
+                            it.copy(
+                                phase = UpdatePhase.ERROR,
+                                errorMessage = error.message ?: "Güncelleme denetlenemedi."
+                            )
+                        } else {
+                            it.copy(phase = UpdatePhase.IDLE, errorMessage = null)
+                        }
+                    }
+                }
+            )
+        }
+    }
+
+    private fun downloadAndInstallUpdate() {
+        val release = _updateSession.value.release ?: return
+        if (updateDownloadJob?.isActive == true) return
+        updateDownloadJob = viewModelScope.launch {
+            _updateSession.update {
+                it.copy(
+                    phase = UpdatePhase.DOWNLOADING,
+                    progress = 0f,
+                    errorMessage = null
+                )
+            }
+            val result = updateRepository.downloadApk(release) { downloaded, total ->
+                if (total > 0L) {
+                    val fraction = (downloaded.toFloat() / total.toFloat()).coerceIn(0f, 1f)
+                    _updateSession.update { it.copy(progress = fraction) }
+                }
+            }
+            result.fold(
+                onSuccess = { file ->
+                    _updateSession.update {
+                        it.copy(
+                            phase = UpdatePhase.READY_TO_INSTALL,
+                            progress = 1f,
+                            downloadedApkPath = file.absolutePath,
+                            errorMessage = null
+                        )
+                    }
+                    launchInstall(file)
+                },
+                onFailure = { error ->
+                    if (error is CancellationException) throw error
+                    _updateSession.update {
+                        it.copy(
+                            phase = UpdatePhase.ERROR,
+                            errorMessage = error.message ?: "Güncelleme indirilemedi."
+                        )
+                    }
+                }
+            )
+        }
+    }
+
+    private fun installDownloadedUpdate() {
+        val path = _updateSession.value.downloadedApkPath
+        if (path == null) {
+            emitEffect(YekunUiEffect.ShowMessage("İndirilmiş güncelleme bulunamadı."))
+            return
+        }
+        val file = File(path)
+        if (!file.isFile) {
+            _updateSession.update {
+                it.copy(
+                    phase = UpdatePhase.ERROR,
+                    errorMessage = "İndirilen güncelleme dosyası bulunamadı."
+                )
+            }
+            return
+        }
+        viewModelScope.launch { launchInstall(file) }
+    }
+
+    private fun dismissUpdateBanner() {
+        val release = _updateSession.value.release ?: return
+        viewModelScope.launch {
+            updateRepository.setDismissedVersionCode(release.versionCode)
+        }
+    }
+
+    private suspend fun launchInstall(apkFile: File) {
+        if (!updateRepository.canRequestPackageInstalls()) {
+            _effects.send(YekunUiEffect.OpenInstallPermissionSettings)
+            _effects.send(
+                YekunUiEffect.ShowMessage(
+                    "Kurmak için bilinmeyen kaynaklardan yükleme iznini açın."
+                )
+            )
+            return
+        }
+        _effects.send(YekunUiEffect.InstallUpdate(apkFile.absolutePath))
+    }
+
     private fun emitEffect(effect: YekunUiEffect) {
         viewModelScope.launch { _effects.send(effect) }
     }
 
     class Factory(
         private val repository: YekunRepository,
-        private val backupRepository: BackupRepository
+        private val backupRepository: BackupRepository,
+        private val updateRepository: UpdateRepository
     ) : ViewModelProvider.Factory {
         @Suppress("UNCHECKED_CAST")
         override fun <T : ViewModel> create(modelClass: Class<T>): T {
-            return YekunViewModel(repository, backupRepository) as T
+            return YekunViewModel(repository, backupRepository, updateRepository) as T
         }
     }
 }
