@@ -1,0 +1,347 @@
+package com.lyldz.yekun.data.update
+
+import android.content.Context
+import androidx.test.core.app.ApplicationProvider
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.runBlocking
+import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.OkHttpClient
+import okhttp3.Protocol
+import okhttp3.Request
+import okhttp3.Response
+import okhttp3.ResponseBody.Companion.toResponseBody
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertTrue
+import org.junit.Before
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+import java.io.File
+import java.util.concurrent.atomic.AtomicInteger
+
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [34])
+class UpdateRepositoryTest {
+
+    private lateinit var context: Context
+    private lateinit var updatesDir: File
+
+    @Before
+    fun setUp() {
+        context = ApplicationProvider.getApplicationContext()
+        updatesDir = File(context.cacheDir, "update-test-${System.nanoTime()}")
+        updatesDir.mkdirs()
+    }
+
+    @After
+    fun tearDown() {
+        updatesDir.deleteRecursively()
+    }
+
+    @Test
+    fun checkForUpdate_newerReleaseIsReturnedAndLastCheckedStored() = runBlocking {
+        val repo = repositoryWithApi { request ->
+            assertTrue(request.url.toString().endsWith("/releases/latest"))
+            jsonResponse(request, releaseJson(tag = "v100.03"))
+        }
+
+        val result = repo.checkForUpdate()
+
+        assertTrue(result.isSuccess)
+        val release = result.getOrNull()
+        assertNotNull(release)
+        assertEquals("100.03", release!!.versionName)
+        assertEquals(10003, release.versionCode)
+
+        val prefs = repo.preferencesState.first()
+        assertTrue(prefs.lastCheckedAtMillis > 0L)
+        assertEquals(10003, prefs.lastSeenVersionCode)
+    }
+
+    @Test
+    fun checkForUpdate_sameVersionIsUpToDate() = runBlocking {
+        val repo = repositoryWithApi { request -> jsonResponse(request, releaseJson(tag = "v100.02")) }
+
+        val result = repo.checkForUpdate()
+
+        assertTrue(result.isSuccess)
+        assertEquals(null, result.getOrNull())
+    }
+
+    @Test
+    fun checkForUpdate_prereleaseAndDraftAreIgnored() = runBlocking {
+        for (body in listOf(
+            releaseJson(tag = "v100.03", prerelease = true),
+            releaseJson(tag = "v100.03", draft = true)
+        )) {
+            val repo = repositoryWithApi { request -> jsonResponse(request, body) }
+            val result = repo.checkForUpdate()
+            assertTrue(result.isSuccess)
+            assertEquals(null, result.getOrNull())
+        }
+    }
+
+    @Test
+    fun checkForUpdate_httpRateLimitReturnsFailureNotCrash() = runBlocking {
+        val repo = repositoryWithApi { request ->
+            Response.Builder()
+                .request(request)
+                .protocol(Protocol.HTTP_1_1)
+                .code(403)
+                .message("rate limit")
+                .header("X-RateLimit-Remaining", "0")
+                .body("""{"message":"API rate limit exceeded"}""".toResponseBody(JSON))
+                .build()
+        }
+
+        val result = repo.checkForUpdate()
+
+        assertTrue(result.isFailure)
+        assertTrue(result.exceptionOrNull()?.message.orEmpty().contains("HTTP 403"))
+    }
+
+    @Test
+    fun checkForUpdate_malformedJsonReturnsFailure() = runBlocking {
+        val repo = repositoryWithApi { request -> jsonResponse(request, "{not valid json") }
+
+        val result = repo.checkForUpdate()
+
+        assertTrue(result.isFailure)
+    }
+
+    @Test
+    fun checkForUpdate_cleansStaleApksButKeepsOfferedRelease() = runBlocking {
+        val keep = File(updatesDir, "yekun-v100.03-release.apk").apply { writeText("current") }
+        val stale = File(updatesDir, "yekun-v100.02-release.apk").apply { writeText("old") }
+        val partial = File(updatesDir, "yekun-v100.03-release.apk.part").apply { writeText("part") }
+        val repo = repositoryWithApi { request ->
+            jsonResponse(request, releaseJson(tag = "v100.03"))
+        }
+
+        val result = repo.checkForUpdate()
+
+        assertTrue(result.isSuccess)
+        assertTrue(keep.exists())
+        assertFalse(stale.exists())
+        assertFalse(partial.exists())
+    }
+
+    @Test
+    fun checkForUpdate_upToDateRemovesDownloadedApks() = runBlocking {
+        val downloaded = File(updatesDir, "yekun-v100.02-release.apk").apply { writeText("old") }
+        val repo = repositoryWithApi { request ->
+            jsonResponse(request, releaseJson(tag = "v100.02"))
+        }
+
+        val result = repo.checkForUpdate()
+
+        assertTrue(result.isSuccess)
+        assertEquals(null, result.getOrNull())
+        assertFalse(downloaded.exists())
+    }
+
+    @Test
+    fun downloadApk_downloadsAndVerifiesSha256() = runBlocking {
+        val apkBytes = "fake-apk-binary-content".toByteArray()
+        val release = releaseFor(apkBytes)
+        val progressCalls = AtomicInteger(0)
+        val repo = repositoryForDownload(release, apkBytes)
+
+        val result = repo.downloadApk(release) { _, _ -> progressCalls.incrementAndGet() }
+
+        assertTrue(result.isSuccess)
+        val file = result.getOrThrow()
+        assertEquals("yekun-v100.03-release.apk", file.name)
+        assertTrue(file.exists())
+        assertTrue(file.readBytes().contentEquals(apkBytes))
+        assertTrue(progressCalls.get() > 0)
+        assertTrue(updatesDir.listFiles().orEmpty().none { it.name.endsWith(".part") })
+    }
+
+    @Test
+    fun downloadApk_reusesExistingVerifiedApkWithoutDownloadingAgain() = runBlocking {
+        val apkBytes = "fake-apk-binary-content".toByteArray()
+        val release = releaseFor(apkBytes)
+        val apkRequests = AtomicInteger(0)
+        val repo = repositoryForDownload(release, apkBytes, apkRequests = apkRequests)
+
+        val first = repo.downloadApk(release).getOrThrow()
+        val firstModified = first.lastModified()
+        val second = repo.downloadApk(release).getOrThrow()
+
+        assertEquals(first.absolutePath, second.absolutePath)
+        assertEquals(firstModified, second.lastModified())
+        assertEquals(1, apkRequests.get())
+    }
+
+    @Test
+    fun downloadApk_shaMismatchDeletesFileAndFails() = runBlocking {
+        val apkBytes = "fake-apk-binary-content".toByteArray()
+        val wrongSha = "0".repeat(64)
+        val release = releaseWith(apkBytes = apkBytes, shaHex = wrongSha)
+        val repo = repositoryForDownload(release, apkBytes, shaOverride = wrongSha)
+
+        val result = repo.downloadApk(release)
+
+        assertTrue(result.isFailure)
+        assertTrue(result.exceptionOrNull()?.message.orEmpty().contains("SHA-256"))
+        assertTrue(
+            updatesDir.listFiles().orEmpty().none { it.name.startsWith("yekun-v100.03-release.apk") }
+        )
+    }
+
+    @Test
+    fun downloadApk_httpErrorLeavesNoPartialFile() = runBlocking {
+        val apkBytes = "fake-apk-binary-content".toByteArray()
+        val release = releaseFor(apkBytes)
+        val repo = repositoryForDownload(
+            release = release,
+            apkBytes = apkBytes,
+            apkStatusCode = 500
+        )
+
+        val result = repo.downloadApk(release)
+
+        assertTrue(result.isFailure)
+        assertTrue(result.exceptionOrNull()?.message.orEmpty().contains("HTTP 500"))
+        assertFalse(updatesDir.listFiles().orEmpty().any { it.name.endsWith(".part") })
+    }
+
+    private fun repositoryWithApi(responder: (Request) -> Response): UpdateRepository {
+        val client = OkHttpClient.Builder()
+            .addInterceptor { chain -> responder(chain.request()) }
+            .build()
+        return UpdateRepository(
+            context = context,
+            preferences = UpdatePreferences(context),
+            apiClient = client,
+            downloadClient = client,
+            currentVersionName = "100.02",
+            releasesUrl = "https://api.github.com/repos/lyldz/yekun/releases/latest",
+            updatesDir = updatesDir
+        )
+    }
+
+    private fun repositoryForDownload(
+        release: LatestRelease,
+        apkBytes: ByteArray,
+        shaOverride: String? = null,
+        apkStatusCode: Int = 200,
+        apkRequests: AtomicInteger = AtomicInteger(0)
+    ): UpdateRepository {
+        val shaHex = shaOverride ?: run {
+            val temp = File(updatesDir, ".unused-temp").apply { writeBytes(apkBytes) }
+            val hash = sha256Hex(temp)
+            temp.delete()
+            hash
+        }
+        val client = OkHttpClient.Builder()
+            .addInterceptor { chain ->
+                val request = chain.request()
+                val path = request.url.encodedPath
+                val responseBuilder = Response.Builder()
+                    .request(request)
+                    .protocol(Protocol.HTTP_1_1)
+                when {
+                    path.endsWith(".sha256") -> responseBuilder
+                        .code(200)
+                        .message("OK")
+                        .body("$shaHex  ${release.apkFileName}\n".toResponseBody(TEXT))
+
+                    path.endsWith(".apk") -> {
+                        apkRequests.incrementAndGet()
+                        responseBuilder
+                            .code(apkStatusCode)
+                            .message(if (apkStatusCode == 200) "OK" else "Error")
+                            .body(
+                                if (apkStatusCode == 200) {
+                                    apkBytes.toResponseBody(OCTET_STREAM)
+                                } else {
+                                    "server error".toResponseBody(TEXT)
+                                }
+                            )
+                    }
+
+                    else -> responseBuilder
+                        .code(404)
+                        .message("Not Found")
+                        .body("".toResponseBody(TEXT))
+                }.build()
+            }
+            .build()
+        return UpdateRepository(
+            context = context,
+            preferences = UpdatePreferences(context),
+            apiClient = client,
+            downloadClient = client,
+            currentVersionName = "100.02",
+            updatesDir = updatesDir
+        )
+    }
+
+    private fun releaseFor(apkBytes: ByteArray): LatestRelease =
+        releaseWith(apkBytes, shaHexFor(apkBytes))
+
+    private fun releaseWith(apkBytes: ByteArray, shaHex: String): LatestRelease {
+        val apkName = "yekun-v100.03-release.apk"
+        return LatestRelease(
+            tagName = "v100.03",
+            version = AppVersion.parse("100.03")!!,
+            releaseNotes = "notes",
+            publishedAt = "2026-12-24T10:00:00Z",
+            assets = listOf(
+                ReleaseAsset(
+                    name = apkName,
+                    downloadUrl = "https://example.com/$apkName",
+                    sizeBytes = apkBytes.size.toLong()
+                ),
+                ReleaseAsset(
+                    name = "$apkName.sha256",
+                    downloadUrl = "https://example.com/$apkName.sha256",
+                    sizeBytes = 80L
+                )
+            )
+        )
+    }
+
+    private fun shaHexFor(bytes: ByteArray): String {
+        val temp = File.createTempFile("yekun-sha-test", ".bin", updatesDir)
+        temp.writeBytes(bytes)
+        val hash = sha256Hex(temp)
+        temp.delete()
+        return hash
+    }
+
+    private fun jsonResponse(request: Request, body: String): Response =
+        Response.Builder()
+            .request(request)
+            .protocol(Protocol.HTTP_1_1)
+            .code(200)
+            .message("OK")
+            .body(body.toResponseBody(JSON))
+            .build()
+
+    private fun releaseJson(
+        tag: String,
+        prerelease: Boolean = false,
+        draft: Boolean = false
+    ): String = """
+        {
+          "tag_name": "$tag",
+          "body": "notes",
+          "draft": $draft,
+          "prerelease": $prerelease,
+          "assets": []
+        }
+    """.trimIndent()
+
+    private companion object {
+        val JSON = "application/json; charset=utf-8".toMediaType()
+        val TEXT = "text/plain; charset=utf-8".toMediaType()
+        val OCTET_STREAM = "application/octet-stream".toMediaType()
+    }
+}

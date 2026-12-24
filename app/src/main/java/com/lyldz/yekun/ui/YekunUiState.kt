@@ -62,6 +62,7 @@ data class YekunUiState(
     val pendingRestorePayload: YekunBackupPayload? = null,
     val pendingRestorePreview: BackupPreview? = null,
     val pendingRestoreSource: String? = null,
+    val update: UpdateUiState = UpdateUiState(),
     val isReady: Boolean = false
 ) {
     val selectedTag: Tag?
@@ -115,6 +116,14 @@ sealed interface YekunUiEvent {
     data class SetCurrency(val currency: CurrencyOption) : YekunUiEvent
     data class SetHapticsEnabled(val enabled: Boolean) : YekunUiEvent
 
+    data object CheckForUpdates : YekunUiEvent
+    data object DownloadAndInstallUpdate : YekunUiEvent
+    data object CancelUpdateDownload : YekunUiEvent
+    data object InstallDownloadedUpdate : YekunUiEvent
+    data object DismissUpdateBanner : YekunUiEvent
+    data class SetAutoUpdateCheckEnabled(val enabled: Boolean) : YekunUiEvent
+    data class SetReleaseNotesDialogVisible(val visible: Boolean) : YekunUiEvent
+
     data object RequestExportCsv : YekunUiEvent
     data object RequestExportJson : YekunUiEvent
     data class ImportBackupJson(val jsonText: String) : YekunUiEvent
@@ -153,6 +162,8 @@ sealed interface YekunUiEffect {
     data class RequestDriveTokenRefresh(
         val pendingAction: DrivePendingAction
     ) : YekunUiEffect
+    data class InstallUpdate(val apkPath: String) : YekunUiEffect
+    data object OpenInstallPermissionSettings : YekunUiEffect
     data object HapticConfirm : YekunUiEffect
     data object HapticDelete : YekunUiEffect
 }

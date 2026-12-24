@@ -18,7 +18,11 @@ class MainActivity : ComponentActivity() {
             window.isNavigationBarContrastEnforced = false
         }
         val app = application as YekunApplication
-        val factory = YekunViewModel.Factory(app.repository, app.backupRepository)
+        val factory = YekunViewModel.Factory(
+            app.repository,
+            app.backupRepository,
+            app.updateRepository
+        )
         setContent {
             val viewModel: YekunViewModel = viewModel(factory = factory)
             YekunApp(viewModel = viewModel)
