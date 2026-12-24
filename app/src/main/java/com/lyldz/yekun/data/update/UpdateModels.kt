@@ -42,7 +42,7 @@ data class AppVersion(val parts: List<Int>) : Comparable<AppVersion> {
             val match = VERSION_PATTERN.matchEntire(raw.trim()) ?: return null
             val parts = match.groupValues[1]
                 .split('.')
-                .mapNotNull { it.toIntOrNull() }
+                .map { it.toIntOrNull() ?: return null }
                 .takeIf { it.isNotEmpty() }
                 ?: return null
             return AppVersion(parts)

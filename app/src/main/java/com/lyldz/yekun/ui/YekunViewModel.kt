@@ -255,6 +255,7 @@ class YekunViewModel(
 
             YekunUiEvent.CheckForUpdates -> checkForUpdates(manual = true)
             YekunUiEvent.DownloadAndInstallUpdate -> downloadAndInstallUpdate()
+            YekunUiEvent.CancelUpdateDownload -> cancelUpdateDownload()
             YekunUiEvent.InstallDownloadedUpdate -> installDownloadedUpdate()
             YekunUiEvent.DismissUpdateBanner -> dismissUpdateBanner()
             is YekunUiEvent.SetAutoUpdateCheckEnabled ->
@@ -906,6 +907,21 @@ class YekunViewModel(
                         )
                     }
                 }
+            )
+        }
+    }
+
+    private fun cancelUpdateDownload() {
+        val job = updateDownloadJob ?: return
+        if (!job.isActive) return
+        updateDownloadJob = null
+        job.cancel()
+        _updateSession.update {
+            it.copy(
+                phase = if (it.release != null) UpdatePhase.AVAILABLE else UpdatePhase.IDLE,
+                progress = 0f,
+                errorMessage = null,
+                downloadedApkPath = null
             )
         }
     }

@@ -9,8 +9,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
@@ -104,12 +102,6 @@ fun UpdateBanner(
         TextButton(onClick = onDismiss) {
             Text(text = "Daha sonra", fontWeight = FontWeight.SemiBold)
         }
-        Icon(
-            imageVector = Icons.Rounded.Close,
-            contentDescription = "Güncelleme bildirimini kapat",
-            tint = colors.mutedText,
-            modifier = Modifier.size(20.dp)
-        )
     }
 }
 
@@ -119,6 +111,7 @@ fun UpdateReleaseNotesDialog(
     onDismiss: () -> Unit,
     onDownloadAndInstall: () -> Unit,
     onInstallReady: () -> Unit,
+    onCancelDownload: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     val colors = YekunTheme.colors
@@ -210,11 +203,14 @@ fun UpdateReleaseNotesDialog(
             }
         },
         dismissButton = {
-            TextButton(
-                onClick = onDismiss,
-                enabled = !isBusy
-            ) {
-                Text("Daha sonra")
+            if (isBusy) {
+                TextButton(onClick = onCancelDownload) {
+                    Text("İptal")
+                }
+            } else {
+                TextButton(onClick = onDismiss) {
+                    Text("Daha sonra")
+                }
             }
         }
     )

@@ -114,6 +114,37 @@ class UpdateRepositoryTest {
     }
 
     @Test
+    fun checkForUpdate_cleansStaleApksButKeepsOfferedRelease() = runBlocking {
+        val keep = File(updatesDir, "yekun-v100.03-release.apk").apply { writeText("current") }
+        val stale = File(updatesDir, "yekun-v100.02-release.apk").apply { writeText("old") }
+        val partial = File(updatesDir, "yekun-v100.03-release.apk.part").apply { writeText("part") }
+        val repo = repositoryWithApi { request ->
+            jsonResponse(request, releaseJson(tag = "v100.03"))
+        }
+
+        val result = repo.checkForUpdate()
+
+        assertTrue(result.isSuccess)
+        assertTrue(keep.exists())
+        assertFalse(stale.exists())
+        assertFalse(partial.exists())
+    }
+
+    @Test
+    fun checkForUpdate_upToDateRemovesDownloadedApks() = runBlocking {
+        val downloaded = File(updatesDir, "yekun-v100.02-release.apk").apply { writeText("old") }
+        val repo = repositoryWithApi { request ->
+            jsonResponse(request, releaseJson(tag = "v100.02"))
+        }
+
+        val result = repo.checkForUpdate()
+
+        assertTrue(result.isSuccess)
+        assertEquals(null, result.getOrNull())
+        assertFalse(downloaded.exists())
+    }
+
+    @Test
     fun downloadApk_downloadsAndVerifiesSha256() = runBlocking {
         val apkBytes = "fake-apk-binary-content".toByteArray()
         val release = releaseFor(apkBytes)

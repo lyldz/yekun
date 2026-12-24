@@ -43,6 +43,7 @@ class UpdateModelsTest {
         assertNull(AppVersion.parse("100.02-beta"))
         assertNull(AppVersion.parse("abc"))
         assertNull(AppVersion.parse("100..2"))
+        assertNull(AppVersion.parse("100.99999999999"))
     }
 
     @Test

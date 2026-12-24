@@ -168,6 +168,9 @@ fun SettingsScreen(
                     },
                     onShowNotes = {
                         onEvent(YekunUiEvent.SetReleaseNotesDialogVisible(true))
+                    },
+                    onCancelDownload = {
+                        onEvent(YekunUiEvent.CancelUpdateDownload)
                     }
                 )
             }

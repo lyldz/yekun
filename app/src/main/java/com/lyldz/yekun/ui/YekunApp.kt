@@ -425,6 +425,9 @@ private fun YekunAppContent(
                 },
                 onInstallReady = {
                     viewModel.onEvent(YekunUiEvent.InstallDownloadedUpdate)
+                },
+                onCancelDownload = {
+                    viewModel.onEvent(YekunUiEvent.CancelUpdateDownload)
                 }
             )
         }

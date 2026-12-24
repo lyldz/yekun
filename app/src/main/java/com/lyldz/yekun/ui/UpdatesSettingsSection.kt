@@ -40,6 +40,7 @@ fun UpdatesSettingsSection(
     onDownloadAndInstall: () -> Unit,
     onInstallReady: () -> Unit,
     onShowNotes: () -> Unit,
+    onCancelDownload: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     val colors = YekunTheme.colors
@@ -151,7 +152,21 @@ fun UpdatesSettingsSection(
                         overflow = TextOverflow.Ellipsis
                     )
                 }
-                if (update.phase == UpdatePhase.AVAILABLE || update.phase == UpdatePhase.ERROR) {
+                if (update.isDownloading) {
+                    OutlinedButton(
+                        onClick = onCancelDownload,
+                        shape = RoundedCornerShape(14.dp),
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        Text(
+                            text = "İptal",
+                            fontWeight = FontWeight.SemiBold,
+                            maxLines = 1
+                        )
+                    }
+                } else if (update.phase == UpdatePhase.AVAILABLE ||
+                    (update.phase == UpdatePhase.ERROR && update.latestVersionName != null)
+                ) {
                     OutlinedButton(
                         onClick = onDownloadAndInstall,
                         enabled = !busy,

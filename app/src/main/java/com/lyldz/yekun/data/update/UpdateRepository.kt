@@ -88,6 +88,7 @@ class UpdateRepository(
         if (release != null) {
             preferences.setLastSeenVersionCode(release.versionCode)
         }
+        cleanupDownloadedApks(keepFileName = release?.apkFileName)
         release
     }
 
@@ -102,51 +103,54 @@ class UpdateRepository(
         release: LatestRelease,
         onProgress: (downloadedBytes: Long, totalBytes: Long) -> Unit = { _, _ -> }
     ): Result<File> = runCatching {
-        val apkAsset = release.apkAsset
-            ?: throw UpdateException("Release içinde APK dosyası bulunamadı.")
-        val shaAsset = release.sha256Asset
-            ?: throw UpdateException("Release içinde SHA-256 dosyası bulunamadı.")
+        withContext(Dispatchers.IO) {
+            val apkAsset = release.apkAsset
+                ?: throw UpdateException("Release içinde APK dosyası bulunamadı.")
+            val shaAsset = release.sha256Asset
+                ?: throw UpdateException("Release içinde SHA-256 dosyası bulunamadı.")
 
-        if (!updatesDir.exists() && !updatesDir.mkdirs()) {
-            throw UpdateException("Güncelleme klasörü oluşturulamadı.")
-        }
-
-        val expectedSha = fetchExpectedSha(shaAsset.downloadUrl)
-        val target = File(updatesDir, release.apkFileName)
-
-        if (target.isFile && target.length() > 0L && safeSha256Hex(target) == expectedSha) {
-            onProgress(target.length(), target.length())
-            return@runCatching target
-        }
-        target.delete()
-
-        val expectedSize = apkAsset.sizeBytes
-        val usableSpace = updatesDir.usableSpace
-        if (expectedSize > 0L && usableSpace > 0L &&
-            usableSpace < expectedSize + STORAGE_SAFETY_MARGIN_BYTES
-        ) {
-            throw UpdateException("Cihazda güncelleme için yeterli depolama alanı yok.")
-        }
-
-        val temporary = File(updatesDir, "${release.apkFileName}.part")
-        temporary.delete()
-        try {
-            downloadToFile(apkAsset.downloadUrl, temporary, expectedSize, onProgress)
-            val actualSha = sha256Hex(temporary)
-            if (actualSha != expectedSha) {
-                throw UpdateException("İndirme doğrulanamadı (SHA-256 uyuşmuyor).")
+            if (!updatesDir.exists() && !updatesDir.mkdirs()) {
+                throw UpdateException("Güncelleme klasörü oluşturulamadı.")
             }
-            if (target.exists() && !target.delete()) {
-                throw UpdateException("Eski güncelleme dosyası silinemedi.")
+
+            val expectedSha = fetchExpectedSha(shaAsset.downloadUrl)
+            val target = File(updatesDir, release.apkFileName)
+
+            if (target.isFile && target.length() > 0L && safeSha256Hex(target) == expectedSha) {
+                onProgress(target.length(), target.length())
+                target
+            } else {
+                target.delete()
+
+                val expectedSize = apkAsset.sizeBytes
+                val usableSpace = updatesDir.usableSpace
+                if (expectedSize > 0L && usableSpace > 0L &&
+                    usableSpace < expectedSize + STORAGE_SAFETY_MARGIN_BYTES
+                ) {
+                    throw UpdateException("Cihazda güncelleme için yeterli depolama alanı yok.")
+                }
+
+                val temporary = File(updatesDir, "${release.apkFileName}.part")
+                temporary.delete()
+                try {
+                    downloadToFile(apkAsset.downloadUrl, temporary, expectedSize, onProgress)
+                    val actualSha = sha256Hex(temporary)
+                    if (actualSha != expectedSha) {
+                        throw UpdateException("İndirme doğrulanamadı (SHA-256 uyuşmuyor).")
+                    }
+                    if (target.exists() && !target.delete()) {
+                        throw UpdateException("Eski güncelleme dosyası silinemedi.")
+                    }
+                    if (!temporary.renameTo(target)) {
+                        throw UpdateException("Güncelleme dosyası kaydedilemedi.")
+                    }
+                    target
+                } catch (error: Throwable) {
+                    temporary.delete()
+                    target.delete()
+                    throw error
+                }
             }
-            if (!temporary.renameTo(target)) {
-                throw UpdateException("Güncelleme dosyası kaydedilemedi.")
-            }
-            target
-        } catch (error: Throwable) {
-            temporary.delete()
-            target.delete()
-            throw error
         }
     }
 
@@ -178,6 +182,20 @@ class UpdateRepository(
     fun deleteDownloadedApk(apkFile: File): Boolean {
         val insideUpdateDir = apkFile.canonicalFile.parentFile == updatesDir.canonicalFile
         return insideUpdateDir && apkFile.delete()
+    }
+
+    /**
+     * Removes stale APK/partial files from `filesDir/updates` after a check.
+     * The APK belonging to the currently offered release is preserved so a
+     * verified download can be reused.
+     */
+    private fun cleanupDownloadedApks(keepFileName: String?) {
+        updatesDir.listFiles()?.forEach { file ->
+            val isApkOrPartial = file.name.endsWith(".apk") || file.name.endsWith(".part")
+            if (isApkOrPartial && file.name != keepFileName) {
+                file.delete()
+            }
+        }
     }
 
     private suspend fun fetchExpectedSha(shaDownloadUrl: String): String {

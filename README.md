@@ -84,7 +84,7 @@
 - Açılışta soğuk başlangıçta, arayüzü bloklamadan GitHub Releases API'sinden en son sürüm denetlenir (`api.github.com/repos/lyldz/yekun/releases/latest`); internet yokluğu, zaman aşımı, 403/429 hız sınırı veya bozuk yanıt sessizce yutulur.
 - Yeni sürüm yoksa hiçbir uyarı gösterilmez; varsa ana ekranda modal olmayan bir bilgi şeridi çıkar ("Yeni sürüm mevcut: vX.YY"). **Daha sonra** seçimi aynı sürüm için bilgi şeridini kapatır, yeni sürümde yeniden gösterilir.
 - Ayarlar → Güncellemeler bölümünde mevcut sürüm, **Güncellemeleri Denetle**, son kontrol zamanı ve varsayılanı açık olan **Otomatik güncelleme denetimi** anahtarı bulunur.
-- "İndir ve Kur" akışı APK'yı `filesDir/updates/` altına indirir, aynı release'teki `.sha256` dosyasıyla SHA-256 doğrulaması yapar ve `FileProvider` üzerinden sistem kurulum ekranını açar; sessiz kurulum yapılmaz. `REQUEST_INSTALL_PACKAGES` izni yoksa kullanıcı bilgilendirilip izin ekranına yönlendirilir.
+- "İndir ve Kur" akışı APK'yı `filesDir/updates/` altına indirir (iptal edilebilir), aynı release'teki `.sha256` dosyasıyla SHA-256 doğrulaması yapar ve `FileProvider` üzerinden sistem kurulum ekranını açar; sessiz kurulum yapılmaz. `REQUEST_INSTALL_PACKAGES` izni yoksa kullanıcı bilgilendirilip izin ekranına yönlendirilir.
 
 ---
 

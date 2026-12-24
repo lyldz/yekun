@@ -118,6 +118,7 @@ sealed interface YekunUiEvent {
 
     data object CheckForUpdates : YekunUiEvent
     data object DownloadAndInstallUpdate : YekunUiEvent
+    data object CancelUpdateDownload : YekunUiEvent
     data object InstallDownloadedUpdate : YekunUiEvent
     data object DismissUpdateBanner : YekunUiEvent
     data class SetAutoUpdateCheckEnabled(val enabled: Boolean) : YekunUiEvent
