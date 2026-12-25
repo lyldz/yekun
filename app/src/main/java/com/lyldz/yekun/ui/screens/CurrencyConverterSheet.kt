@@ -69,6 +69,7 @@ private enum class CurrencySide { FROM, TO }
 @Composable
 fun CurrencyConverterSheet(
     state: CurrencyConverterUiState,
+    appCurrencyCode: String,
     onEvent: (YekunUiEvent) -> Unit,
     onDismiss: () -> Unit
 ) {
@@ -105,6 +106,7 @@ fun CurrencyConverterSheet(
             )
             TransferSection(
                 state = state,
+                appCurrencyCode = appCurrencyCode,
                 onTransfer = { onEvent(YekunUiEvent.TransferConvertedAmount) }
             )
         }
@@ -399,13 +401,26 @@ private fun RateLine(from: String, to: String, rate: BigDecimal) {
 @Composable
 private fun TransferSection(
     state: CurrencyConverterUiState,
+    appCurrencyCode: String,
     onTransfer: () -> Unit
 ) {
-    val canTransfer = CurrencyConverter.parseAmount(state.amountInput)?.let {
+    val hasResult = CurrencyConverter.parseAmount(state.amountInput)?.let {
         CurrencyConverter.convert(it, state.fromCode, state.toCode, state.rates)
     } != null && state.rates.isNotEmpty()
+    val appSymbol = SupportedCurrencies.byCode(appCurrencyCode).symbol
+    val targetIsAppCurrency = state.toCode == appCurrencyCode
+    val canTransfer = hasResult && targetIsAppCurrency
 
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        if (!targetIsAppCurrency) {
+            Text(
+                text = "Tutara aktarmak için hedef birimi $appSymbol seçin.",
+                style = MaterialTheme.typography.bodyMedium,
+                color = YekunTheme.colors.mutedText,
+                textAlign = TextAlign.Center,
+                modifier = Modifier.fillMaxWidth()
+            )
+        }
         state.transferError?.let { message ->
             Text(
                 text = message,

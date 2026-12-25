@@ -112,6 +112,24 @@ class CurrencyConverterViewModelTest {
     }
 
     @Test
+    fun transfer_blockedWhenTargetIsNotAppCurrency() = runBlocking {
+        val viewModel = viewModel()
+        viewModel.onEvent(YekunUiEvent.OpenCurrencyConverter)
+        viewModel.await { it.currencyConverter.loaded() }
+
+        viewModel.onEvent(YekunUiEvent.SetConverterAmount("10"))
+        viewModel.onEvent(YekunUiEvent.TransferConvertedAmount)
+        val state = viewModel.await { it.currencyConverter.transferError != null }
+
+        assertEquals(
+            "Tutara aktarmak için hedef birimi ₺ seçin.",
+            state.currencyConverter.transferError
+        )
+        assertEquals("", state.rawInput)
+        assertEquals(true, state.showCurrencyConverter)
+    }
+
+    @Test
     fun offlineRefresh_keepsLastKnownRates() = runBlocking {
         val viewModel = viewModel()
         viewModel.onEvent(YekunUiEvent.OpenCurrencyConverter)

@@ -539,6 +539,7 @@ private fun YekunAppContent(
         if (state.showCurrencyConverter) {
             CurrencyConverterSheet(
                 state = state.currencyConverter,
+                appCurrencyCode = state.settings.currency.name,
                 onEvent = viewModel::onEvent,
                 onDismiss = { viewModel.onEvent(YekunUiEvent.CloseCurrencyConverter) }
             )

@@ -1053,6 +1053,16 @@ class YekunViewModel(
 
     private fun transferConvertedAmount() {
         val converter = _control.value.currencyConverter
+        val appCurrency = state.value.settings.currency
+        if (converter.toCode != appCurrency.name) {
+            updateConverter {
+                it.copy(
+                    transferError = "Tutara aktarmak için hedef birimi " +
+                        "${appCurrency.symbol} seçin."
+                )
+            }
+            return
+        }
         val amount = CurrencyConverter.parseAmount(converter.amountInput) ?: return
         val result = CurrencyConverter.convert(
             amount = amount,

@@ -77,7 +77,7 @@
 - İki yönlü kur satırı (küçük kurlarda 4 anlamlı basamak), kaynak ve son güncelleme zamanı; hesaplar `BigDecimal` ile yapılır.
 - Kurlar [ExchangeRate-API](https://www.exchangerate-api.com) açık uç noktasından (`open.er-api.com`) alınır; önbellek yoksa veya 12 saatten eskiyse sayfa açılırken yenilenir, elle de yenilenebilir.
 - Çevrimdışıyken son bilinen kurlarla "Çevrimdışı: son bilinen kurlar" uyarısıyla çalışmaya devam eder.
-- **Sonucu tutara aktar** ile çevrilen tutar (2 ondalık) hesap makinesi girişine yazılır; 10 tam haneyi aşan sonuç aktarılmaz.
+- **Sonucu tutara aktar** ile çevrilen tutar (2 ondalık) hesap makinesi girişine yazılır; yalnızca hedef birim uygulamanın para birimiyken etkindir, 10 tam haneyi aşan sonuç aktarılmaz.
 
 ### Güvenli Yedekleme ve Geri Yükleme
 - `kotlinx.serialization` ile sürümlenmiş JSON yedeği (`schemaVersion` = 1; uygulama sürümü, tarih, para birimi, tema, parıltı ayarı, etiketler ve `uuid`'li işlemler). Yedek doğrulaması tutar, tarih, `uuid`, `YYYY-AA` ay anahtarı, işlem türü ve etiket adını denetler; ileri şema sürümlerini reddeder.
