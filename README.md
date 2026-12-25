@@ -120,6 +120,9 @@ flowchart TD
     Rates --> RatePrefs[("ExchangeRatePreferences<br/>yekun_rates_prefs")]
     Rates -.->|"GET /v6/latest/TRY"| RateApi[("open.er-api.com")]
     Rates -.->|"yedek GET /v4/latest/TRY"| RateApiV4[("api.exchangerate-api.com")]
+    VM --> Update[UpdateRepository]
+    Update --> UpdatePrefs[("UpdatePreferences<br/>yekun_update_prefs")]
+    Update -.->|"releases/latest · APK + .sha256"| GitHub[("GitHub Releases<br/>API · web/Atom yedek")]
     VM --> Domain["domain/<br/>LedgerCalculator · TurkishCurrencyFormatter<br/>PeriodHelper · DataPortability · CurrencyConverter"]
     Repo --> DB[("Room v2 · yekun.db<br/>transactions (uuid) · tags")]
     Repo --> Settings[("SettingsDataStore<br/>yekun_settings")]
@@ -141,7 +144,8 @@ yekun/
 │       │   ├── data/          # Room, DataStore, YekunRepository
 │       │   │   ├── backup/    # BackupRepository, doğrulayıcı, Drive istemcisi/yetkilendirme
 │       │   │   ├── currency/  # Döviz kurları deposu ve önbelleği
-│       │   │   └── db/        # Entities, YekunDao, YekunDatabase (v2)
+│       │   │   ├── db/        # Entities, YekunDao, YekunDatabase (v2)
+│       │   │   └── update/    # Güncelleme denetimi, APK indirme/doğrulama, tercihleri
 │       │   ├── domain/        # Modeller, hesaplamalar, dönem, CSV/JSON
 │       │   ├── ui/            # Compose ekranları, bileşenler, tema, ViewModel
 │       │   ├── MainActivity.kt
@@ -182,7 +186,12 @@ cd yekun
 
 # Birim testleri
 ./gradlew testDebugUnitTest
+
+# Release APK (R8 küçültme açık)
+./gradlew assembleRelease
 ```
+
+Release imzalama `KEYSTORE_FILE`, `KEYSTORE_PASSWORD`, `KEY_ALIAS` ve `KEY_PASSWORD` ortam değişkenleriyle yapılır; `KEYSTORE_FILE` tanımlı değilse release APK imzasız üretilir. `v*` etiketi push edildiğinde [release iş akışı](.github/workflows/release.yml) testleri çalıştırır, imzalı APK'yı ve `.sha256` dosyasını GitHub Releases'e yükler.
 
 Android SDK konumu `local.properties` içindeki `sdk.dir` ile veya `ANDROID_HOME` ortam değişkeniyle tanımlanır (`local.properties` git'e eklenmez).
 
@@ -250,7 +259,7 @@ Ayarlar ekranındaki **Etiket Yönetimi** bölümünden etiket ekleyebilir, adı
 
 ## Yol Haritası
 
-Depoda belgelenmiş açık bir yol haritası bulunmamaktadır. Geliştirme geçmişi için [etiketlere](https://github.com/lyldz/yekun/tags) (`v100.01`) ve commit geçmişine bakabilirsiniz.
+Depoda belgelenmiş açık bir yol haritası bulunmamaktadır. Geliştirme geçmişi için [etiketlere](https://github.com/lyldz/yekun/tags) (`v100.01` – `v100.05`) ve commit geçmişine bakabilirsiniz.
 
 ## Lisans
 
