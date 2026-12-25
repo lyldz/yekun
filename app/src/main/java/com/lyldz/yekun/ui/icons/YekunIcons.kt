@@ -265,4 +265,33 @@ object YekunIcons {
             }
         }.build()
     }
+
+    val Exchange: ImageVector by lazy {
+        ImageVector.Builder(
+            name = "Exchange",
+            defaultWidth = 24.dp,
+            defaultHeight = 24.dp,
+            viewportWidth = 24f,
+            viewportHeight = 24f
+        ).apply {
+            path(
+                fill = null,
+                stroke = SolidColor(Color.Black),
+                strokeLineWidth = 1.9f,
+                strokeLineCap = StrokeCap.Round,
+                strokeLineJoin = StrokeJoin.Round
+            ) {
+                moveTo(4f, 8f)
+                lineTo(19f, 8f)
+                moveTo(15.5f, 4.5f)
+                lineTo(19f, 8f)
+                lineTo(15.5f, 11.5f)
+                moveTo(20f, 16f)
+                lineTo(5f, 16f)
+                moveTo(8.5f, 12.5f)
+                lineTo(5f, 16f)
+                lineTo(8.5f, 19.5f)
+            }
+        }.build()
+    }
 }

@@ -17,12 +17,26 @@ import com.lyldz.yekun.domain.TagBreakdown
 import com.lyldz.yekun.domain.Transaction
 import com.lyldz.yekun.domain.TransactionType
 import com.lyldz.yekun.domain.UserSettings
+import java.math.BigDecimal
 
 enum class DrivePendingAction {
     CONNECT,
     BACKUP,
     RESTORE
 }
+
+@Immutable
+data class CurrencyConverterUiState(
+    val visible: Boolean = false,
+    val amountInput: String = "1",
+    val fromCode: String = "TRY",
+    val toCode: String = "USD",
+    val rates: Map<String, BigDecimal> = emptyMap(),
+    val fetchedAtMillis: Long = 0L,
+    val isRefreshing: Boolean = false,
+    val errorMessage: String? = null,
+    val transferError: String? = null
+)
 
 @Immutable
 data class YekunUiState(
@@ -63,10 +77,14 @@ data class YekunUiState(
     val pendingRestorePreview: BackupPreview? = null,
     val pendingRestoreSource: String? = null,
     val update: UpdateUiState = UpdateUiState(),
+    val currencyConverter: CurrencyConverterUiState = CurrencyConverterUiState(),
     val isReady: Boolean = false
 ) {
     val selectedTag: Tag?
         get() = tags.firstOrNull { it.id == selectedTagId } ?: tags.firstOrNull()
+
+    val showCurrencyConverter: Boolean
+        get() = currencyConverter.visible
 
     val historyTagFilterName: String?
         get() = historyTagFilterId?.let { id -> tags.firstOrNull { it.id == id }?.name }
@@ -94,6 +112,15 @@ sealed interface YekunUiEvent {
     data class SetQuickSalaryDialogVisible(val visible: Boolean) : YekunUiEvent
     data class SetPeriodSummaryDialogVisible(val visible: Boolean) : YekunUiEvent
     data object DismissQuickStartHint : YekunUiEvent
+
+    data object OpenCurrencyConverter : YekunUiEvent
+    data class SetConverterAmount(val amount: String) : YekunUiEvent
+    data class SetConverterFrom(val code: String) : YekunUiEvent
+    data class SetConverterTo(val code: String) : YekunUiEvent
+    data object SwapConverterCurrencies : YekunUiEvent
+    data object RefreshExchangeRates : YekunUiEvent
+    data object TransferConvertedAmount : YekunUiEvent
+    data object CloseCurrencyConverter : YekunUiEvent
 
     data class SubmitQuickSalary(val rawAmount: String) : YekunUiEvent
     data class AddCustomTag(val name: String, val colorHex: Long?) : YekunUiEvent
