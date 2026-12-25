@@ -61,6 +61,7 @@ import com.lyldz.yekun.ui.components.PeriodSummaryDialog
 import com.lyldz.yekun.ui.components.QuickSalaryDialog
 import com.lyldz.yekun.ui.components.RenameTagDialog
 import com.lyldz.yekun.ui.components.RestoreConfirmationDialog
+import com.lyldz.yekun.ui.screens.CurrencyConverterSheet
 import com.lyldz.yekun.ui.screens.HistorySheet
 import com.lyldz.yekun.ui.screens.MainCalculatorScreen
 import com.lyldz.yekun.ui.screens.ReportBottomSheet
@@ -317,9 +318,11 @@ private fun YekunAppContent(
     }
 
     BackHandler(
-        enabled = state.showSettingsScreen || state.showHistorySheet || state.showReportSheet
+        enabled = state.showSettingsScreen || state.showHistorySheet || state.showReportSheet ||
+            state.showCurrencyConverter
     ) {
         when {
+            state.showCurrencyConverter -> viewModel.onEvent(YekunUiEvent.CloseCurrencyConverter)
             state.showSettingsScreen -> viewModel.onEvent(YekunUiEvent.SetSettingsVisible(false))
             state.showHistorySheet -> viewModel.onEvent(YekunUiEvent.SetHistorySheetVisible(false))
             state.showReportSheet -> viewModel.onEvent(YekunUiEvent.SetReportSheetVisible(false))
@@ -530,6 +533,14 @@ private fun YekunAppContent(
                 state = state,
                 onEvent = viewModel::onEvent,
                 onDismiss = { viewModel.onEvent(YekunUiEvent.SetReportSheetVisible(false)) }
+            )
+        }
+
+        if (state.showCurrencyConverter) {
+            CurrencyConverterSheet(
+                state = state.currencyConverter,
+                onEvent = viewModel::onEvent,
+                onDismiss = { viewModel.onEvent(YekunUiEvent.CloseCurrencyConverter) }
             )
         }
 

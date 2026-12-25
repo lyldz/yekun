@@ -4,7 +4,7 @@
 
 # Yekün
 
-**Çevrimdışı çalışan, reklamsız, düz mantık gelir-gider ve kasa takip uygulaması — Android için.** İnternet yalnızca isteğe bağlı Google Drive yedeği ve Ayarlar'dan kapatılabilen uygulama içi güncelleme denetimi için kullanılır.
+**Çevrimdışı çalışan, reklamsız, düz mantık gelir-gider ve kasa takip uygulaması — Android için.** İnternet yalnızca isteğe bağlı Google Drive yedeği, Ayarlar'dan kapatılabilen uygulama içi güncelleme denetimi ve döviz çeviricinin kurları için kullanılır.
 
 [![CI](https://github.com/lyldz/yekun/actions/workflows/ci.yml/badge.svg)](https://github.com/lyldz/yekun/actions/workflows/ci.yml)
 [![Sürüm](https://img.shields.io/github/v/release/lyldz/yekun?label=s%C3%BCr%C3%BCm)](https://github.com/lyldz/yekun/releases)
@@ -22,7 +22,7 @@
 
 - **Kimin için?** Günlük harcamalarını ve gelirlerini hızlıca not etmek isteyen, Buckwheat ergonomisini seven, verisini kendi cihazında tutmayı tercih eden kullanıcılar.
 - **Hangi sorunu çözer?** Düz mantıkla **KASADA KALAN = Toplam Gelir − Toplam Gider** hesabını tek bakışta gösterir; günlük harcama limitine bölme YOK. Hesap makinesi benzeri tuş takımıyla kuruş hassasiyetinde (`Long`) gider/gelir kaydı eklemenizi, geçmişi düzenlemenizi ve dönem raporunu görmenizi sağlar.
-- **Mahremiyet:** İşlem ve etiketler cihazdaki Room veritabanında (`yekun.db`, şema v2), ayarlar DataStore'da (`yekun_settings`), Drive bağlantı bilgileri `yekun_backup_prefs` içinde saklanır. Bu veriler `backup_rules.xml` ve `data_extraction_rules.xml` ile Android'in otomatik bulut yedeği ve cihaz aktarımı kapsamına dahildir. Yeni cihaza taşımak için isteğe bağlı olarak Android SAF ile JSON dosyası yedeği ya da yalnızca kendi Google hesabınızın gizli `appDataFolder` alanına Google Drive yedeği alabilirsiniz; zorunlu bulut hesabı yoktur. Uygulama açılışta yalnızca yeni sürüm var mı diye `api.github.com/repos/lyldz/yekun/releases/latest` adresine tek bir istek atar; bu denetim Ayarlar → Güncellemeler'den kapatılabilir, kullanıcı kimliği, cihaz bilgisi veya telemetri gönderilmez.
+- **Mahremiyet:** İşlem ve etiketler cihazdaki Room veritabanında (`yekun.db`, şema v2), ayarlar DataStore'da (`yekun_settings`), Drive bağlantı bilgileri `yekun_backup_prefs` içinde saklanır. Bu veriler `backup_rules.xml` ve `data_extraction_rules.xml` ile Android'in otomatik bulut yedeği ve cihaz aktarımı kapsamına dahildir. Yeni cihaza taşımak için isteğe bağlı olarak Android SAF ile JSON dosyası yedeği ya da yalnızca kendi Google hesabınızın gizli `appDataFolder` alanına Google Drive yedeği alabilirsiniz; zorunlu bulut hesabı yoktur. Uygulama açılışta yalnızca yeni sürüm var mı diye `api.github.com/repos/lyldz/yekun/releases/latest` adresine tek bir istek atar; bu denetim Ayarlar → Güncellemeler'den kapatılabilir, kullanıcı kimliği, cihaz bilgisi veya telemetri gönderilmez. Döviz çevirici için eklenen tek yeni uç nokta `open.er-api.com` adresidir (`GET /v6/latest/TRY`); yalnızca çevirici açıkken çağrılır, API anahtarı, kimlik, çerez veya telemetri yoktur, girdiğiniz tutar gönderilmez. Kurlar cihazda (`yekun_rates_prefs`) önbelleklenir ve çevrimdışıyken son bilinen kurlarla hesap yapılır.
 
 ### Ekran Görüntüleri
 
@@ -70,6 +70,15 @@
 - **Dönem Özeti** penceresi ve seçili dönemin özetini Android paylaşım menüsüyle metin olarak paylaşma.
 - Tüm işlemlerin UTF-8 BOM'lu, noktalı virgülle ayrılmış Excel uyumlu CSV dışa aktarımı (`Tarih;Ay;Tür;Etiket;Tutar (₺);Tutar (Kuruş);Not`) ve `FileProvider` ile paylaşım.
 
+### Döviz Çevirici
+- Ana ekranın üst çubuğunda, cüzdan düğmesinin yanındaki takas simgesiyle açılan **Döviz Çevirici** sayfası.
+- Tutar, hesap makinesindeki girişten doldurulur (geçerli tutar yoksa `1`); virgül veya nokta ondalık ayracı, en fazla 2 ondalık.
+- 40 yaygın para birimi; varsayılan kaynak uygulamanın para birimi, hedef `USD` (kaynak `USD` ise `EUR`), tek dokunuşla takas. Kuru gelmeyen birimler "kur yok" olarak işaretlenir ve seçilemez.
+- İki yönlü kur satırı (küçük kurlarda 4 anlamlı basamak), kaynak ve son güncelleme zamanı; hesaplar `BigDecimal` ile yapılır.
+- Kurlar [ExchangeRate-API](https://www.exchangerate-api.com) açık uç noktasından (`open.er-api.com`) alınır; önbellek yoksa veya 12 saatten eskiyse sayfa açılırken yenilenir, elle de yenilenebilir.
+- Çevrimdışıyken son bilinen kurlarla "Çevrimdışı: son bilinen kurlar" uyarısıyla çalışmaya devam eder.
+- **Sonucu tutara aktar** ile çevrilen tutar (2 ondalık) hesap makinesi girişine yazılır; 10 tam haneyi aşan sonuç aktarılmaz.
+
 ### Güvenli Yedekleme ve Geri Yükleme
 - `kotlinx.serialization` ile sürümlenmiş JSON yedeği (`schemaVersion` = 1; uygulama sürümü, tarih, para birimi, tema, parıltı ayarı, etiketler ve `uuid`'li işlemler). Yedek doğrulaması tutar, tarih, `uuid`, `YYYY-AA` ay anahtarı, işlem türü ve etiket adını denetler; ileri şema sürümlerini reddeder.
 - Android SAF (Storage Access Framework) ile **Dosyaya Kaydet (JSON)** ve **Dosyadan Geri Yükle (JSON)**; depolama izni istenmez, önerilen dosya adı `yekun-yedek-YYYY-MM-DD.json` biçimindedir.
@@ -94,7 +103,7 @@
 |---|---|
 | Dil / Arayüz | Kotlin 2.1.21 · Jetpack Compose (BOM 2025.06.01) · Material 3 |
 | Veri | Room 2.8.5 (KSP 2.1.21-2.0.2, şema v2) · Jetpack DataStore Preferences 1.1.1 · `kotlinx.serialization` 1.8.1 |
-| Bulut / Ağ | OkHttp 4.12.0 · Google Drive API v3 (`appDataFolder`) · GitHub Releases API (güncelleme denetimi) · `play-services-auth` 21.4.0 |
+| Bulut / Ağ | OkHttp 4.12.0 · Google Drive API v3 (`appDataFolder`) · GitHub Releases API (güncelleme denetimi) · ExchangeRate-API (döviz kurları) · `play-services-auth` 21.4.0 |
 | Derleme | Android Gradle Plugin 8.11.1 · Gradle 8.14.3 (wrapper) · JDK 17 |
 | Test | JUnit 4 · Robolectric 4.15.1 · AndroidX Test 1.6.1 · `kotlinx-coroutines-test` 1.10.2 |
 
@@ -107,7 +116,10 @@ flowchart TD
     SAF --> VM
     VM --> Repo[YekunRepository]
     VM --> Backup[BackupRepository]
-    VM --> Domain["domain/<br/>LedgerCalculator · TurkishCurrencyFormatter<br/>PeriodHelper · DataPortability"]
+    VM --> Rates[ExchangeRateRepository]
+    Rates --> RatePrefs[("ExchangeRatePreferences<br/>yekun_rates_prefs")]
+    Rates -.->|"GET /v6/latest/TRY"| RateApi[("open.er-api.com")]
+    VM --> Domain["domain/<br/>LedgerCalculator · TurkishCurrencyFormatter<br/>PeriodHelper · DataPortability · CurrencyConverter"]
     Repo --> DB[("Room v2 · yekun.db<br/>transactions (uuid) · tags")]
     Repo --> Settings[("SettingsDataStore<br/>yekun_settings")]
     Backup --> DB
@@ -127,6 +139,7 @@ yekun/
 │       ├── main/java/com/lyldz/yekun/
 │       │   ├── data/          # Room, DataStore, YekunRepository
 │       │   │   ├── backup/    # BackupRepository, doğrulayıcı, Drive istemcisi/yetkilendirme
+│       │   │   ├── currency/  # Döviz kurları deposu ve önbelleği
 │       │   │   └── db/        # Entities, YekunDao, YekunDatabase (v2)
 │       │   ├── domain/        # Modeller, hesaplamalar, dönem, CSV/JSON
 │       │   ├── ui/            # Compose ekranları, bileşenler, tema, ViewModel
@@ -213,7 +226,7 @@ keytool -list -v \
 ## Kullanım ve Yapılandırma
 
 1. Uygulamayı açın; isterseniz "Maaşını girerek başla" ipucuyla seçili aya başlangıç geliri ekleyin ya da doğrudan `Gider (−)` / `Gelir (+)` seçip tuş takımından tutar girerek `✓` ile kaydedin.
-2. Ana ekranda **KASADA KALAN** tutarını, altında toplam gelir/gideri izleyin; tutamacı aşağı çekerek **Geçmiş**'i, cüzdan düğmesiyle **Bütçe ve Rapor**'u, dişli düğmesiyle **Ayarlar**'ı açın.
+2. Ana ekranda **KASADA KALAN** tutarını, altında toplam gelir/gideri izleyin; tutamacı aşağı çekerek **Geçmiş**'i, cüzdan düğmesiyle **Bütçe ve Rapor**'u, takas düğmesiyle **Döviz Çevirici**'yi, dişli düğmesiyle **Ayarlar**'ı açın.
 3. Geçmiş'te 12 aylık şeritten ay seçin veya dönem filtresini değiştirin; bir işleme dokunarak düzenleyin ya da silin (silme sonrası **Geri Al**).
 
 Başlıca ayarlar (varsayılanlar koddan alınmıştır):
@@ -230,7 +243,7 @@ Ayarlar ekranındaki **Etiket Yönetimi** bölümünden etiket ekleyebilir, adı
 
 ### İzinler
 
-`AndroidManifest.xml`'de `INTERNET`, `ACCESS_NETWORK_STATE` ve `REQUEST_INSTALL_PACKAGES` tanımlıdır. Ağ yalnızca isteğe bağlı Google Drive yedeği ve kapatılabilir güncelleme denetimi için kullanılır; `REQUEST_INSTALL_PACKAGES` yalnızca indirilen güncelleme APK'sını sistem kurulum ekranına açmak içindir. Depolama izni gerekmez; dosya yedekleme, CSV paylaşımı ve güncelleme APK'sının kurulum ekranına iletilmesi Android SAF ve `FileProvider` üzerinden yürür. Otomatik bulut yedeği ve cihaz aktarımı kuralları `backup_rules.xml` ve `data_extraction_rules.xml` içinde tanımlıdır.
+`AndroidManifest.xml`'de `INTERNET`, `ACCESS_NETWORK_STATE` ve `REQUEST_INSTALL_PACKAGES` tanımlıdır. Ağ yalnızca isteğe bağlı Google Drive yedeği, kapatılabilir güncelleme denetimi ve döviz çevirici kurları (`open.er-api.com`) için kullanılır; `REQUEST_INSTALL_PACKAGES` yalnızca indirilen güncelleme APK'sını sistem kurulum ekranına açmak içindir. Depolama izni gerekmez; dosya yedekleme, CSV paylaşımı ve güncelleme APK'sının kurulum ekranına iletilmesi Android SAF ve `FileProvider` üzerinden yürür. Otomatik bulut yedeği ve cihaz aktarımı kuralları `backup_rules.xml` ve `data_extraction_rules.xml` içinde tanımlıdır.
 
 ---
 

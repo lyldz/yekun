@@ -215,6 +215,8 @@ private fun TopBar(
         ) {
             Row(
                 modifier = Modifier
+                    // Dar ekranlarda dönem çipi küçülür, düğmeler boyutunu korur.
+                    .weight(1f, fill = false)
                     .clip(RoundedCornerShape(50))
                     .background(if (isNegative) colors.warningPillContainer else colors.chipUnselectedBg)
                     .then(
@@ -250,6 +252,12 @@ private fun TopBar(
                 icon = YekunIcons.Wallet,
                 contentDescription = "Rapor ve bütçe",
                 onClick = { onEvent(YekunUiEvent.SetReportSheetVisible(true)) }
+            )
+
+            TopBarIconButton(
+                icon = YekunIcons.Exchange,
+                contentDescription = "Döviz çevirici",
+                onClick = { onEvent(YekunUiEvent.OpenCurrencyConverter) }
             )
         }
 

@@ -21,7 +21,8 @@ class MainActivity : ComponentActivity() {
         val factory = YekunViewModel.Factory(
             app.repository,
             app.backupRepository,
-            app.updateRepository
+            app.updateRepository,
+            app.exchangeRateRepository
         )
         setContent {
             val viewModel: YekunViewModel = viewModel(factory = factory)

@@ -11,9 +11,11 @@ import com.lyldz.yekun.data.backup.BackupValidator
 import com.lyldz.yekun.data.backup.DriveBackupState
 import com.lyldz.yekun.data.backup.DriveClientException
 import com.lyldz.yekun.data.backup.YekunBackupPayload
+import com.lyldz.yekun.data.currency.ExchangeRateRepository
 import com.lyldz.yekun.data.update.LatestRelease
 import com.lyldz.yekun.data.update.UpdateRepository
 import com.lyldz.yekun.domain.AppThemeMode
+import com.lyldz.yekun.domain.CurrencyConverter
 import com.lyldz.yekun.domain.CurrencyOption
 import com.lyldz.yekun.domain.HistoryFilter
 import com.lyldz.yekun.domain.LedgerCalculator
@@ -62,7 +64,8 @@ private data class LocalUiControl(
     val driveBusyMessage: String? = null,
     val pendingRestorePayload: YekunBackupPayload? = null,
     val pendingRestorePreview: BackupPreview? = null,
-    val pendingRestoreSource: String? = null
+    val pendingRestoreSource: String? = null,
+    val currencyConverter: CurrencyConverterUiState = CurrencyConverterUiState()
 )
 
 private data class UpdateSession(
@@ -77,7 +80,8 @@ private data class UpdateSession(
 class YekunViewModel(
     private val repository: YekunRepository,
     private val backupRepository: BackupRepository,
-    private val updateRepository: UpdateRepository
+    private val updateRepository: UpdateRepository,
+    private val exchangeRateRepository: ExchangeRateRepository
 ) : ViewModel() {
 
     private val today: LocalDate = LocalDate.now()
@@ -92,6 +96,7 @@ class YekunViewModel(
 
     private var updateCheckJob: Job? = null
     private var updateDownloadJob: Job? = null
+    private var exchangeRatesJob: Job? = null
 
     private val updateState: StateFlow<UpdateUiState> = combine(
         updateRepository.preferencesState,
@@ -286,6 +291,23 @@ class YekunViewModel(
                 }
             is YekunUiEvent.ConfirmRestore -> confirmRestore(event.mode)
             YekunUiEvent.CancelRestore -> clearPendingRestore()
+
+            YekunUiEvent.OpenCurrencyConverter -> openCurrencyConverter()
+            is YekunUiEvent.SetConverterAmount ->
+                if (CurrencyConverter.isValidAmountInput(event.amount)) {
+                    updateConverter { it.copy(amountInput = event.amount, transferError = null) }
+                }
+            is YekunUiEvent.SetConverterFrom ->
+                updateConverter { it.copy(fromCode = event.code, transferError = null) }
+            is YekunUiEvent.SetConverterTo ->
+                updateConverter { it.copy(toCode = event.code, transferError = null) }
+            YekunUiEvent.SwapConverterCurrencies ->
+                updateConverter {
+                    it.copy(fromCode = it.toCode, toCode = it.fromCode, transferError = null)
+                }
+            YekunUiEvent.RefreshExchangeRates -> refreshExchangeRates()
+            YekunUiEvent.TransferConvertedAmount -> transferConvertedAmount()
+            YekunUiEvent.CloseCurrencyConverter -> closeCurrencyConverter()
         }
     }
 
@@ -377,6 +399,7 @@ class YekunViewModel(
             pendingRestorePayload = ctrl.pendingRestorePayload,
             pendingRestorePreview = ctrl.pendingRestorePreview,
             pendingRestoreSource = ctrl.pendingRestoreSource,
+            currencyConverter = ctrl.currencyConverter,
             isReady = true
         )
     }
@@ -965,6 +988,100 @@ class YekunViewModel(
         _effects.send(YekunUiEffect.InstallUpdate(apkFile.absolutePath))
     }
 
+    private fun updateConverter(
+        transform: (CurrencyConverterUiState) -> CurrencyConverterUiState
+    ) {
+        _control.update { it.copy(currencyConverter = transform(it.currencyConverter)) }
+    }
+
+    /** Önce önbellek gösterilir; yoksa veya eskiyse kurlar ağdan yenilenir. */
+    private fun openCurrencyConverter() {
+        val from = state.value.settings.currency.name
+        updateConverter {
+            CurrencyConverterUiState(
+                visible = true,
+                amountInput = CurrencyConverter.initialAmount(_control.value.rawInput),
+                fromCode = from,
+                toCode = CurrencyConverter.defaultTarget(from),
+                isRefreshing = true
+            )
+        }
+        exchangeRatesJob?.cancel()
+        exchangeRatesJob = viewModelScope.launch {
+            val cached = exchangeRateRepository.cachedRates()
+            if (cached != null) {
+                updateConverter {
+                    it.copy(rates = cached.rates, fetchedAtMillis = cached.fetchedAtMillis)
+                }
+            }
+            if (exchangeRateRepository.isStale(cached)) {
+                fetchExchangeRates()
+            } else {
+                updateConverter { it.copy(isRefreshing = false) }
+            }
+        }
+    }
+
+    private fun refreshExchangeRates() {
+        if (exchangeRatesJob?.isActive == true) return
+        exchangeRatesJob = viewModelScope.launch { fetchExchangeRates() }
+    }
+
+    private suspend fun fetchExchangeRates() {
+        updateConverter { it.copy(isRefreshing = true, errorMessage = null) }
+        exchangeRateRepository.refresh()
+            .onSuccess { fresh ->
+                updateConverter {
+                    it.copy(
+                        rates = fresh.rates,
+                        fetchedAtMillis = fresh.fetchedAtMillis,
+                        isRefreshing = false,
+                        transferError = null
+                    )
+                }
+            }
+            .onFailure {
+                updateConverter {
+                    it.copy(
+                        isRefreshing = false,
+                        errorMessage = "Kur bilgisi alınamadı. " +
+                            "İnternet bağlantınızı kontrol edip yeniden deneyin."
+                    )
+                }
+            }
+    }
+
+    private fun transferConvertedAmount() {
+        val converter = _control.value.currencyConverter
+        val amount = CurrencyConverter.parseAmount(converter.amountInput) ?: return
+        val result = CurrencyConverter.convert(
+            amount = amount,
+            from = converter.fromCode,
+            to = converter.toCode,
+            rates = converter.rates
+        ) ?: return
+        val rawInput = CurrencyConverter.toRawInput(result)
+        val error = when {
+            rawInput == null -> "Tutar hesap makinesi sınırını aşıyor."
+            TurkishCurrencyFormatter.parseToKurus(rawInput) <= 0L -> "Tutar sıfırdan büyük olmalı."
+            else -> null
+        }
+        if (rawInput == null || error != null) {
+            updateConverter { it.copy(transferError = error) }
+            return
+        }
+        exchangeRatesJob?.cancel()
+        _control.update {
+            it.copy(rawInput = rawInput, currencyConverter = CurrencyConverterUiState())
+        }
+        emitEffect(YekunUiEffect.HapticConfirm)
+    }
+
+    private fun closeCurrencyConverter() {
+        exchangeRatesJob?.cancel()
+        updateConverter { CurrencyConverterUiState() }
+    }
+
     private fun emitEffect(effect: YekunUiEffect) {
         viewModelScope.launch { _effects.send(effect) }
     }
@@ -972,11 +1089,17 @@ class YekunViewModel(
     class Factory(
         private val repository: YekunRepository,
         private val backupRepository: BackupRepository,
-        private val updateRepository: UpdateRepository
+        private val updateRepository: UpdateRepository,
+        private val exchangeRateRepository: ExchangeRateRepository
     ) : ViewModelProvider.Factory {
         @Suppress("UNCHECKED_CAST")
         override fun <T : ViewModel> create(modelClass: Class<T>): T {
-            return YekunViewModel(repository, backupRepository, updateRepository) as T
+            return YekunViewModel(
+                repository,
+                backupRepository,
+                updateRepository,
+                exchangeRateRepository
+            ) as T
         }
     }
 }
