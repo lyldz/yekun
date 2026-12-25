@@ -22,7 +22,7 @@
 
 - **Kimin için?** Günlük harcamalarını ve gelirlerini hızlıca not etmek isteyen, Buckwheat ergonomisini seven, verisini kendi cihazında tutmayı tercih eden kullanıcılar.
 - **Hangi sorunu çözer?** Düz mantıkla **KASADA KALAN = Toplam Gelir − Toplam Gider** hesabını tek bakışta gösterir; günlük harcama limitine bölme YOK. Hesap makinesi benzeri tuş takımıyla kuruş hassasiyetinde (`Long`) gider/gelir kaydı eklemenizi, geçmişi düzenlemenizi ve dönem raporunu görmenizi sağlar.
-- **Mahremiyet:** İşlem ve etiketler cihazdaki Room veritabanında (`yekun.db`, şema v2), ayarlar DataStore'da (`yekun_settings`), Drive bağlantı bilgileri `yekun_backup_prefs` içinde saklanır. Bu veriler `backup_rules.xml` ve `data_extraction_rules.xml` ile Android'in otomatik bulut yedeği ve cihaz aktarımı kapsamına dahildir. Yeni cihaza taşımak için isteğe bağlı olarak Android SAF ile JSON dosyası yedeği ya da yalnızca kendi Google hesabınızın gizli `appDataFolder` alanına Google Drive yedeği alabilirsiniz; zorunlu bulut hesabı yoktur. Uygulama açılışta yalnızca yeni sürüm var mı diye `api.github.com/repos/lyldz/yekun/releases/latest` adresine tek bir istek atar; bu denetim Ayarlar → Güncellemeler'den kapatılabilir, kullanıcı kimliği, cihaz bilgisi veya telemetri gönderilmez. Döviz çevirici için eklenen tek yeni uç nokta `open.er-api.com` adresidir (`GET /v6/latest/TRY`); yalnızca çevirici açıkken çağrılır, API anahtarı, kimlik, çerez veya telemetri yoktur, girdiğiniz tutar gönderilmez. Kurlar cihazda (`yekun_rates_prefs`) önbelleklenir ve çevrimdışıyken son bilinen kurlarla hesap yapılır.
+- **Mahremiyet:** İşlem ve etiketler cihazdaki Room veritabanında (`yekun.db`, şema v2), ayarlar DataStore'da (`yekun_settings`), Drive bağlantı bilgileri `yekun_backup_prefs` içinde saklanır. Bu veriler `backup_rules.xml` ve `data_extraction_rules.xml` ile Android'in otomatik bulut yedeği ve cihaz aktarımı kapsamına dahildir. Yeni cihaza taşımak için isteğe bağlı olarak Android SAF ile JSON dosyası yedeği ya da yalnızca kendi Google hesabınızın gizli `appDataFolder` alanına Google Drive yedeği alabilirsiniz; zorunlu bulut hesabı yoktur. Uygulama açılışta yalnızca yeni sürüm var mı diye `api.github.com/repos/lyldz/yekun/releases/latest` adresine tek bir istek atar; REST API yanıt vermezse aynı sürüm bilgisi için `github.com/lyldz/yekun/releases/latest` ve `releases.atom` yedek uç noktaları denenir; bu denetim Ayarlar → Güncellemeler'den kapatılabilir, kullanıcı kimliği, cihaz bilgisi veya telemetri gönderilmez. Döviz çevirici kurları `open.er-api.com` (`GET /v6/latest/TRY`) adresinden alınır; bu uç nokta erişilemezse aynı sağlayıcının `api.exchangerate-api.com` (`GET /v4/latest/TRY`) yedek uç noktası kullanılır. Yalnızca çevirici açıkken çağrılır, API anahtarı, kimlik, çerez veya telemetri yoktur, girdiğiniz tutar gönderilmez. Kurlar cihazda (`yekun_rates_prefs`) önbelleklenir ve çevrimdışıyken son bilinen kurlarla hesap yapılır.
 
 ### Ekran Görüntüleri
 
@@ -75,7 +75,7 @@
 - Tutar, hesap makinesindeki girişten doldurulur (geçerli tutar yoksa `1`); virgül veya nokta ondalık ayracı, en fazla 2 ondalık.
 - 40 yaygın para birimi; varsayılan kaynak uygulamanın para birimi, hedef `USD` (kaynak `USD` ise `EUR`), tek dokunuşla takas. Kuru gelmeyen birimler "kur yok" olarak işaretlenir ve seçilemez.
 - İki yönlü kur satırı (küçük kurlarda 4 anlamlı basamak), kaynak ve son güncelleme zamanı; hesaplar `BigDecimal` ile yapılır.
-- Kurlar [ExchangeRate-API](https://www.exchangerate-api.com) açık uç noktasından (`open.er-api.com`) alınır; önbellek yoksa veya 12 saatten eskiyse sayfa açılırken yenilenir, elle de yenilenebilir.
+- Kurlar [ExchangeRate-API](https://www.exchangerate-api.com) açık uç noktasından (`open.er-api.com/v6/latest/TRY`) alınır; bu uç nokta erişilemez veya geçersiz yanıt verirse aynı sağlayıcının `api.exchangerate-api.com/v4/latest/TRY` yedek uç noktası denenir. Önbellek yoksa veya 12 saatten eskiyse sayfa açılırken yenilenir, elle de yenilenebilir.
 - Çevrimdışıyken son bilinen kurlarla "Çevrimdışı: son bilinen kurlar" uyarısıyla çalışmaya devam eder.
 - **Sonucu tutara aktar** ile çevrilen tutar (2 ondalık) hesap makinesi girişine yazılır; yalnızca hedef birim uygulamanın para birimiyken etkindir, 10 tam haneyi aşan sonuç aktarılmaz.
 
@@ -90,7 +90,7 @@
 - Ayarlardan iki aşamalı onayla **Tüm Verileri Sıfırla** (işlemleri ve özel etiketleri kalıcı olarak siler).
 
 ### Uygulama İçi Güncelleme
-- Açılışta soğuk başlangıçta, arayüzü bloklamadan GitHub Releases API'sinden en son sürüm denetlenir (`api.github.com/repos/lyldz/yekun/releases/latest`); internet yokluğu, zaman aşımı, 403/429 hız sınırı veya bozuk yanıt sessizce yutulur.
+- Açılışta soğuk başlangıçta, arayüzü bloklamadan GitHub Releases API'sinden en son sürüm denetlenir (`api.github.com/repos/lyldz/yekun/releases/latest`); REST API internet yokluğu, zaman aşımı, 403/429 hız sınırı, 5xx veya bozuk yanıtla başarısız olursa GitHub web `releases/latest` yönlendirmesi ve `releases.atom` akışı yedek olarak kullanılır. İki yol da başarısızsa hata sessizce yutulur.
 - Yeni sürüm yoksa hiçbir uyarı gösterilmez; varsa ana ekranda modal olmayan bir bilgi şeridi çıkar ("Yeni sürüm mevcut: vX.YY"). **Daha sonra** seçimi aynı sürüm için bilgi şeridini kapatır, yeni sürümde yeniden gösterilir.
 - Ayarlar → Güncellemeler bölümünde mevcut sürüm, **Güncellemeleri Denetle**, son kontrol zamanı ve varsayılanı açık olan **Otomatik güncelleme denetimi** anahtarı bulunur.
 - "İndir ve Kur" akışı APK'yı `filesDir/updates/` altına indirir (iptal edilebilir), aynı release'teki `.sha256` dosyasıyla SHA-256 doğrulaması yapar ve `FileProvider` üzerinden sistem kurulum ekranını açar; sessiz kurulum yapılmaz. `REQUEST_INSTALL_PACKAGES` izni yoksa kullanıcı bilgilendirilip izin ekranına yönlendirilir.
@@ -103,7 +103,7 @@
 |---|---|
 | Dil / Arayüz | Kotlin 2.1.21 · Jetpack Compose (BOM 2025.06.01) · Material 3 |
 | Veri | Room 2.8.5 (KSP 2.1.21-2.0.2, şema v2) · Jetpack DataStore Preferences 1.1.1 · `kotlinx.serialization` 1.8.1 |
-| Bulut / Ağ | OkHttp 4.12.0 · Google Drive API v3 (`appDataFolder`) · GitHub Releases API (güncelleme denetimi) · ExchangeRate-API (döviz kurları) · `play-services-auth` 21.4.0 |
+| Bulut / Ağ | OkHttp 4.12.0 · Google Drive API v3 (`appDataFolder`) · GitHub Releases API + web/Atom yedek (güncelleme denetimi) · ExchangeRate-API v6 + v4 yedek (döviz kurları) · `play-services-auth` 21.4.0 |
 | Derleme | Android Gradle Plugin 8.11.1 · Gradle 8.14.3 (wrapper) · JDK 17 |
 | Test | JUnit 4 · Robolectric 4.15.1 · AndroidX Test 1.6.1 · `kotlinx-coroutines-test` 1.10.2 |
 
@@ -119,6 +119,7 @@ flowchart TD
     VM --> Rates[ExchangeRateRepository]
     Rates --> RatePrefs[("ExchangeRatePreferences<br/>yekun_rates_prefs")]
     Rates -.->|"GET /v6/latest/TRY"| RateApi[("open.er-api.com")]
+    Rates -.->|"yedek GET /v4/latest/TRY"| RateApiV4[("api.exchangerate-api.com")]
     VM --> Domain["domain/<br/>LedgerCalculator · TurkishCurrencyFormatter<br/>PeriodHelper · DataPortability · CurrencyConverter"]
     Repo --> DB[("Room v2 · yekun.db<br/>transactions (uuid) · tags")]
     Repo --> Settings[("SettingsDataStore<br/>yekun_settings")]
@@ -243,7 +244,7 @@ Ayarlar ekranındaki **Etiket Yönetimi** bölümünden etiket ekleyebilir, adı
 
 ### İzinler
 
-`AndroidManifest.xml`'de `INTERNET`, `ACCESS_NETWORK_STATE` ve `REQUEST_INSTALL_PACKAGES` tanımlıdır. Ağ yalnızca isteğe bağlı Google Drive yedeği, kapatılabilir güncelleme denetimi ve döviz çevirici kurları (`open.er-api.com`) için kullanılır; `REQUEST_INSTALL_PACKAGES` yalnızca indirilen güncelleme APK'sını sistem kurulum ekranına açmak içindir. Depolama izni gerekmez; dosya yedekleme, CSV paylaşımı ve güncelleme APK'sının kurulum ekranına iletilmesi Android SAF ve `FileProvider` üzerinden yürür. Otomatik bulut yedeği ve cihaz aktarımı kuralları `backup_rules.xml` ve `data_extraction_rules.xml` içinde tanımlıdır.
+`AndroidManifest.xml`'de `INTERNET`, `ACCESS_NETWORK_STATE` ve `REQUEST_INSTALL_PACKAGES` tanımlıdır. Ağ yalnızca isteğe bağlı Google Drive yedeği, kapatılabilir güncelleme denetimi (GitHub API; yedek web/Atom uç noktaları) ve döviz çevirici kurları (`open.er-api.com`; yedek `api.exchangerate-api.com`) için kullanılır; `REQUEST_INSTALL_PACKAGES` yalnızca indirilen güncelleme APK'sını sistem kurulum ekranına açmak içindir. Depolama izni gerekmez; dosya yedekleme, CSV paylaşımı ve güncelleme APK'sının kurulum ekranına iletilmesi Android SAF ve `FileProvider` üzerinden yürür. Otomatik bulut yedeği ve cihaz aktarımı kuralları `backup_rules.xml` ve `data_extraction_rules.xml` içinde tanımlıdır.
 
 ---
 

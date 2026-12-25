@@ -14,6 +14,7 @@ import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
@@ -111,6 +112,102 @@ class UpdateRepositoryTest {
         val result = repo.checkForUpdate()
 
         assertTrue(result.isFailure)
+    }
+
+    @Test
+    fun checkForUpdate_restApiFailureFallsBackToWebLatestAndAtom() = runBlocking {
+        val requestedUrls = mutableListOf<String>()
+        val repo = repositoryWithFallbackWeb(
+            apiStatus = 503,
+            latestTag = "v100.03",
+            requestedUrls = requestedUrls
+        )
+
+        val result = repo.checkForUpdate()
+
+        assertTrue(result.isSuccess)
+        val release = result.getOrThrow()
+        assertNotNull(release)
+        assertEquals("v100.03", release!!.tagName)
+        assertEquals("100.03", release.versionName)
+        assertEquals("What's Changed\n\n• Add updater", release.releaseNotes)
+        assertEquals(
+            "https://github.com/lyldz/yekun/releases/download/v100.03/yekun-v100.03-release.apk",
+            release.apkAsset?.downloadUrl
+        )
+        assertEquals(
+            "https://github.com/lyldz/yekun/releases/download/v100.03/yekun-v100.03-release.apk.sha256",
+            release.sha256Asset?.downloadUrl
+        )
+        assertEquals(0L, release.apkSizeBytes)
+        assertNull(release.publishedAt)
+        val prefs = repo.preferencesState.first()
+        assertTrue(prefs.lastCheckedAtMillis > 0L)
+        assertEquals(10003, prefs.lastSeenVersionCode)
+        assertTrue(requestedUrls.any { it.startsWith("https://api.github.com/") })
+        assertTrue(requestedUrls.any { it.endsWith("/releases.atom") })
+    }
+
+    @Test
+    fun checkForUpdate_malformedApiJsonFallsBackToWeb() = runBlocking {
+        val repo = repositoryWithFallbackWeb(
+            apiStatus = 200,
+            apiBody = "{not valid json",
+            latestTag = "v100.03"
+        )
+
+        val result = repo.checkForUpdate()
+
+        assertTrue(result.isSuccess)
+        assertEquals("v100.03", result.getOrThrow()?.tagName)
+    }
+
+    @Test
+    fun checkForUpdate_webFallbackSameTagIsUpToDateAndSkipsAtom() = runBlocking {
+        val requestedUrls = mutableListOf<String>()
+        val repo = repositoryWithFallbackWeb(
+            apiStatus = 503,
+            latestTag = "v100.02",
+            requestedUrls = requestedUrls
+        )
+
+        val result = repo.checkForUpdate()
+
+        assertTrue(result.isSuccess)
+        assertNull(result.getOrThrow())
+        assertTrue(requestedUrls.none { it.endsWith("/releases.atom") })
+    }
+
+    @Test
+    fun checkForUpdate_webFallbackStillReturnsReleaseWhenAtomFails() = runBlocking {
+        val repo = repositoryWithFallbackWeb(
+            apiStatus = 503,
+            latestTag = "v100.03",
+            atomStatus = 500
+        )
+
+        val result = repo.checkForUpdate()
+
+        assertTrue(result.isSuccess)
+        val release = result.getOrThrow()
+        assertNotNull(release)
+        assertEquals("v100.03", release!!.tagName)
+        assertEquals("", release.releaseNotes)
+        assertNotNull(release.apkAsset)
+    }
+
+    @Test
+    fun checkForUpdate_primaryApiErrorIsReportedWhenFallbackAlsoFails() = runBlocking {
+        val repo = repositoryWithFallbackWeb(
+            apiStatus = 503,
+            latestTag = "v100.03",
+            webLatestStatus = 500
+        )
+
+        val result = repo.checkForUpdate()
+
+        assertTrue(result.isFailure)
+        assertTrue(result.exceptionOrNull()?.message.orEmpty().contains("HTTP 503"))
     }
 
     @Test
@@ -224,6 +321,95 @@ class UpdateRepositoryTest {
             releasesUrl = "https://api.github.com/repos/lyldz/yekun/releases/latest",
             updatesDir = updatesDir
         )
+    }
+
+    private fun repositoryWithFallbackWeb(
+        apiStatus: Int,
+        latestTag: String,
+        requestedUrls: MutableList<String> = mutableListOf(),
+        apiBody: String? = null,
+        atomStatus: Int = 200,
+        webLatestStatus: Int = 200
+    ): UpdateRepository {
+        val client = OkHttpClient.Builder()
+            .addInterceptor { chain ->
+                val request = chain.request()
+                requestedUrls += request.url.toString()
+                val url = request.url
+                when {
+                    url.host == "api.github.com" -> Response.Builder()
+                        .request(request)
+                        .protocol(Protocol.HTTP_1_1)
+                        .code(apiStatus)
+                        .message(if (apiStatus == 200) "OK" else "Error")
+                        .body((apiBody ?: releaseJson(tag = latestTag)).toResponseBody(JSON))
+                        .build()
+
+                    url.encodedPath.endsWith("/releases/latest") -> {
+                        val finalRequest = request.newBuilder()
+                            .url("https://github.com/lyldz/yekun/releases/tag/$latestTag")
+                            .build()
+                        Response.Builder()
+                            .request(finalRequest)
+                            .protocol(Protocol.HTTP_1_1)
+                            .code(webLatestStatus)
+                            .message(if (webLatestStatus == 200) "OK" else "Error")
+                            .body("<html></html>".toResponseBody(HTML))
+                            .build()
+                    }
+
+                    url.encodedPath.endsWith("/releases.atom") -> Response.Builder()
+                        .request(request)
+                        .protocol(Protocol.HTTP_1_1)
+                        .code(atomStatus)
+                        .message(if (atomStatus == 200) "OK" else "Error")
+                        .body(
+                            (if (atomStatus == 200) {
+                                atomFeed(
+                                    latestTag,
+                                    "<h2>What's Changed</h2><ul><li>Add updater</li></ul>"
+                                )
+                            } else {
+                                "error"
+                            }).toResponseBody(XML)
+                        )
+                        .build()
+
+                    else -> Response.Builder()
+                        .request(request)
+                        .protocol(Protocol.HTTP_1_1)
+                        .code(404)
+                        .message("Not Found")
+                        .body("".toResponseBody(TEXT))
+                        .build()
+                }
+            }
+            .build()
+        return UpdateRepository(
+            context = context,
+            preferences = UpdatePreferences(context),
+            apiClient = client,
+            downloadClient = client,
+            currentVersionName = "100.02",
+            updatesDir = updatesDir
+        )
+    }
+
+    private fun atomFeed(tagName: String, contentHtml: String): String {
+        val escaped = contentHtml
+            .replace("&", "&amp;")
+            .replace("<", "&lt;")
+            .replace(">", "&gt;")
+        return """
+            <?xml version="1.0" encoding="UTF-8"?>
+            <feed xmlns="http://www.w3.org/2005/Atom">
+              <entry>
+                <title>Yekün $tagName</title>
+                <link rel="alternate" type="text/html" href="https://github.com/lyldz/yekun/releases/tag/$tagName"/>
+                <content type="html">$escaped</content>
+              </entry>
+            </feed>
+        """.trimIndent()
     }
 
     private fun repositoryForDownload(
@@ -342,6 +528,8 @@ class UpdateRepositoryTest {
     private companion object {
         val JSON = "application/json; charset=utf-8".toMediaType()
         val TEXT = "text/plain; charset=utf-8".toMediaType()
+        val HTML = "text/html; charset=utf-8".toMediaType()
+        val XML = "application/atom+xml; charset=utf-8".toMediaType()
         val OCTET_STREAM = "application/octet-stream".toMediaType()
     }
 }

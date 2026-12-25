@@ -103,6 +103,51 @@ class UpdateModelsTest {
     }
 
     @Test
+    fun atomReleaseParser_extractsMatchingEntryAndFormatsHtml() {
+        val atom = """
+            <?xml version="1.0" encoding="UTF-8"?>
+            <feed xmlns="http://www.w3.org/2005/Atom">
+              <entry>
+                <title>Yekün v100.04</title>
+                <link rel="alternate" type="text/html" href="https://github.com/lyldz/yekun/releases/tag/v100.04"/>
+                <content type="html">&lt;h2&gt;What&#39;s Changed&lt;/h2&gt;&lt;ul&gt;&lt;li&gt;Updater &amp;amp; fixes&lt;/li&gt;&lt;/ul&gt;</content>
+              </entry>
+              <entry>
+                <title>Yekün v100.03</title>
+                <link rel="alternate" type="text/html" href="https://github.com/lyldz/yekun/releases/tag/v100.03"/>
+                <content type="html">&lt;p&gt;Older notes&lt;/p&gt;</content>
+              </entry>
+            </feed>
+        """.trimIndent()
+
+        val notes = AtomReleaseParser.parseReleaseNotes(atom, "v100.04")
+
+        assertEquals("What's Changed\n\n• Updater & fixes", notes)
+    }
+
+    @Test
+    fun atomReleaseParser_returnsNullWhenTagNotFoundOrContentBlank() {
+        assertNull(AtomReleaseParser.parseReleaseNotes("<feed></feed>", "v100.04"))
+        val blank = """
+            <feed><entry>
+              <link rel="alternate" href="https://github.com/lyldz/yekun/releases/tag/v100.04"/>
+              <content type="html">   </content>
+            </entry></feed>
+        """.trimIndent()
+        assertNull(AtomReleaseParser.parseReleaseNotes(blank, "v100.04"))
+    }
+
+    @Test
+    fun htmlToPlainText_stripsTagsDecodesEntitiesAndFormatsLists() {
+        val html = "<h2>Fixes &amp; changes</h2><p>Use <code>&lt;b&gt;</code> &nbsp; safely.</p><ul><li>One</li><li>Two</li></ul>"
+
+        assertEquals(
+            "Fixes & changes\nUse <b> safely.\n\n• One\n• Two",
+            htmlToPlainText(html)
+        )
+    }
+
+    @Test
     fun parseSha256File_extractsFirstTokenAndLowercases() {
         val hex = "BA7816BF8F01CFEA414140DE5DAE2223B00361A396177A9CB410FF61F20015AD"
         val parsed = parseSha256File("$hex  yekun-v100.02-release.apk\n")

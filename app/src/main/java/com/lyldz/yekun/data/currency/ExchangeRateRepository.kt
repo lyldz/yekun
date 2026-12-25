@@ -23,6 +23,7 @@ import kotlin.coroutines.resume
 import kotlin.coroutines.resumeWithException
 
 private const val LATEST_RATES_URL = "https://open.er-api.com/v6/latest/TRY"
+private const val FALLBACK_RATES_URL = "https://api.exchangerate-api.com/v4/latest/TRY"
 private const val BASE_CODE = "TRY"
 private const val STALE_AFTER_MILLIS = 12L * 60L * 60L * 1000L
 
@@ -35,15 +36,18 @@ data class ExchangeRates(
 )
 
 /**
- * open.er-api.com üzerinden döviz kurları; son başarılı yanıt cihazda önbelleklenir.
+ * ExchangeRate-API uç noktaları üzerinden döviz kurları; son başarılı yanıt cihazda önbelleklenir.
  *
- * Tek ağ çağrısı `GET /v6/latest/TRY`. API anahtarı, kimlik, çerez veya telemetri gönderilmez.
+ * Birincil uç nokta `GET /v6/latest/TRY`; erişilemez veya geçersiz yanıt verirse
+ * aynı sağlayıcının v4 uç noktası `GET /v4/latest/TRY` denenir. API anahtarı,
+ * kimlik, çerez veya telemetri gönderilmez.
  */
 class ExchangeRateRepository(
     private val context: Context,
     private val preferences: ExchangeRatePreferences = ExchangeRatePreferences(context),
     private val client: OkHttpClient = defaultClient(),
     private val url: String = LATEST_RATES_URL,
+    private val fallbackUrl: String = FALLBACK_RATES_URL,
     private val now: () -> Long = System::currentTimeMillis
 ) {
 
@@ -61,8 +65,7 @@ class ExchangeRateRepository(
 
     /** Kurları ağdan çeker ve önbelleğe yazar. Hata durumunda önbellek değişmez. */
     suspend fun refresh(): Result<ExchangeRates> = try {
-        val body = fetchBody()
-        val ratesObject = validatedRates(body)
+        val ratesObject = fetchAvailableRates()
         val rates = ExchangeRates(parseRates(ratesObject), fetchedAtMillis = now())
         preferences.save(ratesObject.toString(), rates.fetchedAtMillis)
         Result.success(rates)
@@ -72,6 +75,22 @@ class ExchangeRateRepository(
         Result.failure(error)
     }
 
+    private suspend fun fetchAvailableRates(): JsonObject {
+        return try {
+            validatedRates(fetchBody(url))
+        } catch (error: CancellationException) {
+            throw error
+        } catch (error: Exception) {
+            try {
+                validatedFallbackRates(fetchBody(fallbackUrl))
+            } catch (fallbackError: CancellationException) {
+                throw fallbackError
+            } catch (fallbackError: Exception) {
+                throw error
+            }
+        }
+    }
+
     /** 12 saatten eski (veya saat geri alındığı için gelecekte görünen) kurlar yenilenir. */
     fun isStale(rates: ExchangeRates?): Boolean {
         if (rates == null) return true
@@ -79,9 +98,9 @@ class ExchangeRateRepository(
         return age < 0L || age > STALE_AFTER_MILLIS
     }
 
-    private suspend fun fetchBody(): String {
+    private suspend fun fetchBody(targetUrl: String): String {
         val request = Request.Builder()
-            .url(url)
+            .url(targetUrl)
             .header("User-Agent", "Yekun-Android/${BuildConfig.VERSION_NAME}")
             .get()
             .build()
@@ -99,6 +118,17 @@ class ExchangeRateRepository(
         val root = Json.parseToJsonElement(body) as? JsonObject
             ?: throw ExchangeRateException("Kur yanıtı geçersiz.")
         if (root.string("result") != "success" || root.string("base_code") != BASE_CODE) {
+            throw ExchangeRateException("Kur yanıtı geçersiz.")
+        }
+        return root["rates"] as? JsonObject
+            ?: throw ExchangeRateException("Kur yanıtı geçersiz.")
+    }
+
+    /** v4 uç noktası `result`/`base_code` yerine `base` alanı döndürür. */
+    private fun validatedFallbackRates(body: String): JsonObject {
+        val root = Json.parseToJsonElement(body) as? JsonObject
+            ?: throw ExchangeRateException("Kur yanıtı geçersiz.")
+        if (root.string("base") != BASE_CODE) {
             throw ExchangeRateException("Kur yanıtı geçersiz.")
         }
         return root["rates"] as? JsonObject

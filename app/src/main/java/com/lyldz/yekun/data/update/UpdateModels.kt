@@ -133,6 +133,109 @@ internal object ReleaseParser {
 }
 
 /**
+ * Parses GitHub's `releases.atom` feed, used as a fallback when the REST API
+ * is unavailable, rate limited or temporarily returning 5xx responses.
+ */
+internal object AtomReleaseParser {
+
+    private val ENTRY_REGEX =
+        Regex("<entry(?:\\s[^>]*)?>(.*?)</entry>", RegexOption.DOT_MATCHES_ALL)
+    private val LINK_REGEX = Regex("<link(?:\\s[^>]*)?\\bhref=\"([^\"]+)\"")
+    private val CONTENT_REGEX =
+        Regex("<content(?:\\s[^>]*)?>(.*?)</content>", RegexOption.DOT_MATCHES_ALL)
+
+    fun parseReleaseNotes(atomXml: String, tagName: String): String? {
+        val tagSuffix = "/releases/tag/$tagName"
+        return ENTRY_REGEX.findAll(atomXml)
+            .map { it.groupValues[1] }
+            .firstOrNull { entry ->
+                val href = LINK_REGEX.find(entry)?.groupValues?.get(1)
+                href != null && href.endsWith(tagSuffix)
+            }
+            ?.let { entry -> CONTENT_REGEX.find(entry)?.groupValues?.get(1) }
+            ?.let(::decodeXmlEntities)
+            ?.let(::htmlToPlainText)
+            ?.takeIf { it.isNotBlank() }
+    }
+}
+
+private val XML_ENTITY_REGEX =
+    Regex("&(#x[0-9a-fA-F]+|#[0-9]+|lt|gt|amp|quot|apos);")
+private val HTML_ENTITY_REGEX =
+    Regex("&(#x[0-9a-fA-F]+|#[0-9]+|[a-zA-Z][a-zA-Z0-9]+);")
+
+private fun decodeXmlEntities(text: String): String =
+    XML_ENTITY_REGEX.replace(text) { match ->
+        when (val entity = match.groupValues[1]) {
+            "lt" -> "<"
+            "gt" -> ">"
+            "amp" -> "&"
+            "quot" -> "\""
+            "apos" -> "'"
+            else -> decodeNumericEntity(entity) ?: match.value
+        }
+    }
+
+private fun decodeHtmlEntities(text: String): String =
+    HTML_ENTITY_REGEX.replace(text) { match ->
+        val entity = match.groupValues[1]
+        when (entity.lowercase()) {
+            "amp" -> "&"
+            "lt" -> "<"
+            "gt" -> ">"
+            "quot" -> "\""
+            "apos" -> "'"
+            "nbsp" -> " "
+            "ndash" -> "–"
+            "mdash" -> "—"
+            "hellip" -> "…"
+            "lsquo" -> "‘"
+            "rsquo" -> "’"
+            "ldquo" -> "“"
+            "rdquo" -> "”"
+            else -> decodeNumericEntity(entity) ?: match.value
+        }
+    }
+
+private fun decodeNumericEntity(entity: String): String? {
+    if (!entity.startsWith("#")) return null
+    val codePoint = if (entity.startsWith("#x") || entity.startsWith("#X")) {
+        entity.substring(2).toIntOrNull(16)
+    } else {
+        entity.substring(1).toIntOrNull()
+    } ?: return null
+    if (!Character.isValidCodePoint(codePoint)) return null
+    return String(Character.toChars(codePoint))
+}
+
+private val HTML_BREAK_REGEX = Regex("(?i)<br\\s*/?>")
+private val HTML_BLOCK_END_REGEX =
+    Regex("(?i)</(?:p|div|h[1-6]|ul|ol|blockquote|pre|tr|table)>")
+private val HTML_LIST_ITEM_START_REGEX = Regex("(?i)<li(?:\\s[^>]*)?>")
+private val HTML_LIST_ITEM_END_REGEX = Regex("(?i)</li>")
+private val HTML_TABLE_CELL_END_REGEX = Regex("(?i)</t[dh]>")
+private val HTML_TAG_REGEX = Regex("<[^>]+>")
+private val HTML_SPACE_REGEX = Regex("[\\t\\u00A0 ]+")
+private val MULTI_BLANK_LINE_REGEX = Regex("\\n{3,}")
+
+/** Converts release-note HTML from GitHub's Atom feed into readable plain text. */
+fun htmlToPlainText(html: String): String {
+    val stripped = html
+        .replace(HTML_BREAK_REGEX, "\n")
+        .replace(HTML_BLOCK_END_REGEX, "\n")
+        .replace(HTML_LIST_ITEM_START_REGEX, "\n• ")
+        .replace(HTML_LIST_ITEM_END_REGEX, "")
+        .replace(HTML_TABLE_CELL_END_REGEX, " ")
+        .replace(HTML_TAG_REGEX, "")
+    return decodeHtmlEntities(stripped)
+        .lines()
+        .map { line -> line.replace(HTML_SPACE_REGEX, " ").trim() }
+        .joinToString("\n")
+        .replace(MULTI_BLANK_LINE_REGEX, "\n\n")
+        .trim()
+}
+
+/**
  * Parses the contents of a `sha256sum` file such as
  * `<64 hex chars>  yekun-v100.02-release.apk\n`.
  * Returns a lowercase 64-character hex digest or null when malformed.

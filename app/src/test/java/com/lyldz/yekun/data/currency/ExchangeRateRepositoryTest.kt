@@ -82,6 +82,82 @@ class ExchangeRateRepositoryTest {
     }
 
     @Test
+    fun refresh_primaryFailureFallsBackToV4Endpoint() = runBlocking {
+        val requestedUrls = mutableListOf<String>()
+        val repo = repository { request ->
+            requestedUrls += request.url.toString()
+            if (request.url.host == "open.er-api.com") {
+                throw IOException("TLS handshake failed")
+            }
+            response(request, V4_SUCCESS_BODY)
+        }
+
+        val result = repo.refresh().getOrThrow()
+
+        assertEquals(
+            listOf(
+                "https://open.er-api.com/v6/latest/TRY",
+                "https://api.exchangerate-api.com/v4/latest/TRY"
+            ),
+            requestedUrls
+        )
+        assertEquals(BigDecimal("0.0237"), result.rates["USD"])
+        assertEquals(now, result.fetchedAtMillis)
+        assertEquals(result, repo.cachedRates())
+    }
+
+    @Test
+    fun refresh_invalidPrimaryPayloadFallsBackToV4Endpoint() = runBlocking {
+        val repo = repository { request ->
+            if (request.url.host == "open.er-api.com") {
+                response(request, "{bozuk")
+            } else {
+                response(request, V4_SUCCESS_BODY)
+            }
+        }
+
+        val result = repo.refresh().getOrThrow()
+
+        assertEquals(BigDecimal("0.0237"), result.rates["USD"])
+    }
+
+    @Test
+    fun refresh_primaryErrorIsReportedWhenFallbackAlsoFails() = runBlocking {
+        val requestedUrls = mutableListOf<String>()
+        val repo = repository { request ->
+            requestedUrls += request.url.toString()
+            if (request.url.host == "open.er-api.com") {
+                response(request, "", code = 503)
+            } else {
+                response(request, "", code = 500)
+            }
+        }
+
+        val result = repo.refresh()
+
+        assertTrue(result.isFailure)
+        assertTrue(result.exceptionOrNull()?.message.orEmpty().contains("HTTP 503"))
+        assertEquals(2, requestedUrls.size)
+        assertNull(repo.cachedRates())
+    }
+
+    @Test
+    fun refresh_invalidFallbackPayloadReturnsFailureAndCacheNothing() = runBlocking {
+        val repo = repository { request ->
+            if (request.url.host == "open.er-api.com") {
+                response(request, SUCCESS_BODY, code = 502)
+            } else {
+                response(request, """{"base":"USD","rates":{"TRY":1,"USD":0.02}}""")
+            }
+        }
+
+        val result = repo.refresh()
+
+        assertTrue(result.isFailure)
+        assertNull(repo.cachedRates())
+    }
+
+    @Test
     fun refresh_invalidPayloadsReturnFailureAndCacheNothing() = runBlocking {
         val bodies = listOf(
             "{bozuk json",
@@ -165,6 +241,16 @@ class ExchangeRateRepositoryTest {
               "time_last_update_unix": 1798156800,
               "time_last_update_utc": "Fri, 25 Dec 2026 00:00:01 +0000",
               "rates": { "TRY": 1, "USD": 0.0237123456789, "EUR": 0.0201 }
+            }
+        """.trimIndent()
+
+        val V4_SUCCESS_BODY = """
+            {
+              "provider": "https://www.exchangerate-api.com",
+              "base": "TRY",
+              "date": "2026-12-25",
+              "time_last_updated": 1798156801,
+              "rates": { "TRY": 1, "USD": 0.0237, "EUR": 0.0201 }
             }
         """.trimIndent()
     }

@@ -6,6 +6,7 @@ import android.net.Uri
 import android.provider.Settings
 import androidx.core.content.FileProvider
 import com.lyldz.yekun.BuildConfig
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
@@ -27,6 +28,7 @@ import kotlin.coroutines.resumeWithException
 
 private const val RELEASES_LATEST_URL =
     "https://api.github.com/repos/lyldz/yekun/releases/latest"
+private const val WEB_RELEASES_URL = "https://github.com/lyldz/yekun/releases"
 private const val APK_MIME_TYPE = "application/vnd.android.package-archive"
 private const val UPDATE_DIR_NAME = "updates"
 private const val DOWNLOAD_BUFFER_BYTES = 16 * 1024
@@ -44,7 +46,8 @@ val UpdateJson: Json = Json {
  * GitHub Releases tabanlı, bağımlılık eklemeyen uygulama içi güncelleyici.
  *
  * Ağ çağrıları yalnızca:
- *  - `GET /repos/lyldz/yekun/releases/latest`
+ *  - `GET /repos/lyldz/yekun/releases/latest` (birincil)
+ *  - REST API kullanılamıyorsa GitHub web releases/latest + releases.atom (yedek)
  *  - seçilen release'in APK ve `.sha256` asset'leri
  * için yapılır. Hiçbir kimlik, cihaz bilgisi veya telemetri gönderilmez.
  */
@@ -56,6 +59,7 @@ class UpdateRepository(
     private val json: Json = UpdateJson,
     private val currentVersionName: String = BuildConfig.VERSION_NAME,
     private val releasesUrl: String = RELEASES_LATEST_URL,
+    private val webReleasesUrl: String = WEB_RELEASES_URL,
     private val updatesDir: File = File(context.filesDir, UPDATE_DIR_NAME)
 ) {
 
@@ -76,13 +80,16 @@ class UpdateRepository(
      * `Result.success(null)` when the app is up to date (including draft and
      * prerelease responses). Network, rate-limit and malformed-JSON failures
      * are returned as `Result.failure` so callers can stay silent on startup.
+     *
+     * When the GitHub REST API fails (for example 403 rate limit, 5xx outage or
+     * malformed JSON), the GitHub web `releases/latest` redirect and the
+     * `releases.atom` feed are used as a fallback.
      */
     suspend fun checkForUpdate(): Result<LatestRelease?> = runCatching {
         val currentVersion = AppVersion.parse(currentVersionName)
             ?: throw UpdateException("Mevcut uygulama sürümü okunamadı.")
 
-        val body = getText(releasesUrl, "Güncelleme bilgisi alınamadı.")
-        val release = ReleaseParser.parseJson(body, json, currentVersion)
+        val release = fetchLatestRelease(currentVersion)
 
         preferences.setLastCheckedAt(System.currentTimeMillis())
         if (release != null) {
@@ -90,6 +97,87 @@ class UpdateRepository(
         }
         cleanupDownloadedApks(keepFileName = release?.apkFileName)
         release
+    }
+
+    private suspend fun fetchLatestRelease(currentVersion: AppVersion): LatestRelease? {
+        return try {
+            val body = getText(releasesUrl, "Güncelleme bilgisi alınamadı.")
+            ReleaseParser.parseJson(body, json, currentVersion)
+        } catch (error: Throwable) {
+            if (error is CancellationException) throw error
+            try {
+                fetchLatestReleaseViaWeb(currentVersion)
+            } catch (fallbackError: Throwable) {
+                if (fallbackError is CancellationException) throw fallbackError
+                throw error
+            }
+        }
+    }
+
+    private suspend fun fetchLatestReleaseViaWeb(currentVersion: AppVersion): LatestRelease? {
+        val tagName = fetchLatestReleaseTag()
+        val version = AppVersion.parse(tagName)
+            ?: throw UpdateException("Güncelleme sürümü okunamadı.")
+        if (version <= currentVersion) return null
+
+        val apkFileName = "yekun-$tagName-release.apk"
+        val downloadBase = "${webReleasesUrl.trimEnd('/')}/download/$tagName"
+        val assets = listOf(
+            ReleaseAsset(
+                name = apkFileName,
+                downloadUrl = "$downloadBase/$apkFileName",
+                sizeBytes = 0L
+            ),
+            ReleaseAsset(
+                name = "$apkFileName.sha256",
+                downloadUrl = "$downloadBase/$apkFileName.sha256",
+                sizeBytes = 0L
+            )
+        )
+        return LatestRelease(
+            tagName = tagName,
+            version = version,
+            releaseNotes = fetchReleaseNotesFromAtom(tagName).orEmpty(),
+            publishedAt = null,
+            assets = assets
+        )
+    }
+
+    private suspend fun fetchLatestReleaseTag(): String {
+        val request = Request.Builder()
+            .url("${webReleasesUrl.trimEnd('/')}/latest")
+            .header("Accept", "text/html,application/xhtml+xml")
+            .header("User-Agent", "Yekun-Android/${BuildConfig.VERSION_NAME}")
+            .get()
+            .build()
+        val call = apiClient.newCall(request)
+        val response = call.awaitResponse()
+        response.use { result ->
+            if (!result.isSuccessful) {
+                throw UpdateException("Güncelleme bilgisi alınamadı. (HTTP ${result.code})")
+            }
+            val segments = result.request.url.pathSegments
+            val tagIndex = segments.indexOf("tag")
+            val tag = if (tagIndex >= 0) segments.getOrNull(tagIndex + 1) else null
+            if (tag.isNullOrBlank()) {
+                throw UpdateException("Güncelleme sürümü okunamadı.")
+            }
+            return tag
+        }
+    }
+
+    private suspend fun fetchReleaseNotesFromAtom(tagName: String): String? {
+        return try {
+            val atom = getText(
+                url = "${webReleasesUrl.trimEnd('/')}.atom",
+                failureMessage = "Sürüm notları alınamadı.",
+                accept = "application/atom+xml, application/xml;q=0.9, text/xml;q=0.8"
+            )
+            AtomReleaseParser.parseReleaseNotes(atom, tagName)
+        } catch (error: Throwable) {
+            if (error is CancellationException) throw error
+            null
+        }
     }
 
     /**
@@ -204,10 +292,14 @@ class UpdateRepository(
             ?: throw UpdateException("SHA-256 dosyası geçersiz.")
     }
 
-    private suspend fun getText(url: String, failureMessage: String): String {
+    private suspend fun getText(
+        url: String,
+        failureMessage: String,
+        accept: String = "application/json"
+    ): String {
         val request = Request.Builder()
             .url(url)
-            .header("Accept", "application/json")
+            .header("Accept", accept)
             .header("User-Agent", "Yekun-Android/${BuildConfig.VERSION_NAME}")
             .get()
             .build()
