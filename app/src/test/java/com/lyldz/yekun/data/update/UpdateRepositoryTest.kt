@@ -281,6 +281,26 @@ class UpdateRepositoryTest {
     }
 
     @Test
+    fun downloadApk_reportsVerifyingAfterDownloadBeforeCompleting() = runBlocking {
+        val apkBytes = "fake-apk-binary-content".toByteArray()
+        val release = releaseFor(apkBytes)
+        val repo = repositoryForDownload(release, apkBytes)
+        val events = java.util.Collections.synchronizedList(mutableListOf<String>())
+
+        val result = repo.downloadApk(
+            release = release,
+            onProgress = { _, _ ->
+                if (!events.contains("progress")) events.add("progress")
+            },
+            onVerifying = { events.add("verifying") }
+        )
+
+        assertTrue(result.isSuccess)
+        // K-25: doğrulama durumu, indirme tamamlandıktan sonra ve sonuç dönmeden önce bildirilir.
+        assertEquals(listOf("progress", "verifying"), events.toList())
+    }
+
+    @Test
     fun downloadApk_shaMismatchDeletesFileAndFails() = runBlocking {
         val apkBytes = "fake-apk-binary-content".toByteArray()
         val wrongSha = "0".repeat(64)

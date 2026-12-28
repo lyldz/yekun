@@ -142,34 +142,6 @@ object YekunIcons {
         }.build()
     }
 
-    val Sparkle: ImageVector by lazy {
-        ImageVector.Builder(
-            name = "Sparkle",
-            defaultWidth = 24.dp,
-            defaultHeight = 24.dp,
-            viewportWidth = 24f,
-            viewportHeight = 24f
-        ).apply {
-            path(
-                fill = null,
-                stroke = SolidColor(Color.Black),
-                strokeLineWidth = 1.9f,
-                strokeLineCap = StrokeCap.Round,
-                strokeLineJoin = StrokeJoin.Round
-            ) {
-                moveTo(12f, 3f)
-                lineTo(13.9f, 9.1f)
-                lineTo(20f, 11f)
-                lineTo(13.9f, 12.9f)
-                lineTo(12f, 19f)
-                lineTo(10.1f, 12.9f)
-                lineTo(4f, 11f)
-                lineTo(10.1f, 9.1f)
-                close()
-            }
-        }.build()
-    }
-
     val Summary: ImageVector by lazy {
         ImageVector.Builder(
             name = "Summary",
@@ -201,67 +173,6 @@ object YekunIcons {
                 lineTo(16f, 13f)
                 moveTo(8f, 17f)
                 lineTo(12.5f, 17f)
-            }
-        }.build()
-    }
-
-    val Chart: ImageVector by lazy {
-        ImageVector.Builder(
-            name = "Chart",
-            defaultWidth = 24.dp,
-            defaultHeight = 24.dp,
-            viewportWidth = 24f,
-            viewportHeight = 24f
-        ).apply {
-            path(
-                fill = null,
-                stroke = SolidColor(Color.Black),
-                strokeLineWidth = 2f,
-                strokeLineCap = StrokeCap.Round,
-                strokeLineJoin = StrokeJoin.Round
-            ) {
-                moveTo(4f, 19f)
-                lineTo(20f, 19f)
-                moveTo(7f, 15f)
-                lineTo(7f, 11f)
-                moveTo(12f, 15f)
-                lineTo(12f, 6f)
-                moveTo(17f, 15f)
-                lineTo(17f, 9f)
-            }
-        }.build()
-    }
-
-    val Calendar: ImageVector by lazy {
-        ImageVector.Builder(
-            name = "Calendar",
-            defaultWidth = 24.dp,
-            defaultHeight = 24.dp,
-            viewportWidth = 24f,
-            viewportHeight = 24f
-        ).apply {
-            path(
-                fill = null,
-                stroke = SolidColor(Color.Black),
-                strokeLineWidth = 1.9f,
-                strokeLineCap = StrokeCap.Round,
-                strokeLineJoin = StrokeJoin.Round
-            ) {
-                moveTo(4f, 6.5f)
-                curveTo(4f, 5.67f, 4.67f, 5f, 5.5f, 5f)
-                lineTo(18.5f, 5f)
-                curveTo(19.33f, 5f, 20f, 5.67f, 20f, 6.5f)
-                lineTo(20f, 18.5f)
-                curveTo(20f, 19.33f, 19.33f, 20f, 18.5f, 20f)
-                lineTo(5.5f, 20f)
-                curveTo(4.67f, 20f, 4f, 19.33f, 4f, 18.5f)
-                close()
-                moveTo(8f, 3f)
-                lineTo(8f, 6.5f)
-                moveTo(16f, 3f)
-                lineTo(16f, 6.5f)
-                moveTo(4f, 10f)
-                lineTo(20f, 10f)
             }
         }.build()
     }

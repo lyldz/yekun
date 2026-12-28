@@ -34,12 +34,6 @@ class YekunRepository(
 
     val settings: Flow<UserSettings> = settingsDataStore.settings
 
-    suspend fun ensureDefaultTags() {
-        if (dao.countTags() == 0) {
-            dao.insertTags(DefaultTags.list.map { it.toEntity() })
-        }
-    }
-
     suspend fun addTransaction(
         type: TransactionType,
         amountKurus: Long,

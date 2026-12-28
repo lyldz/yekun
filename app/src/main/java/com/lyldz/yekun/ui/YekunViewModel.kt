@@ -89,7 +89,8 @@ class YekunViewModel(
     private val updateRepository: UpdateRepository,
     private val exchangeRateRepository: ExchangeRateRepository,
     private val nowProvider: () -> Long = System::currentTimeMillis,
-    private val zoneId: ZoneId = ZoneId.systemDefault()
+    private val zoneId: ZoneId = ZoneId.systemDefault(),
+    private val clearLocalArtifacts: () -> Unit = {}
 ) : ViewModel() {
 
     private val initialToday: LocalDate =
@@ -696,6 +697,8 @@ class YekunViewModel(
         viewModelScope.launch {
             runCatching { repository.resetAllData() }
                 .onSuccess {
+                    // K-26: paylaşım kopyaları ve indirilen güncelleme APK'sı da temizlenir.
+                    runCatching { clearLocalArtifacts() }
                     val nowDate = syncToday()
                     _control.update {
                         LocalUiControl(
@@ -707,10 +710,10 @@ class YekunViewModel(
                     _effects.send(YekunUiEffect.HapticDelete)
                     _effects.send(YekunUiEffect.ShowMessage("Tüm veriler sıfırlandı."))
                 }
-                .onFailure { err ->
+                .onFailure {
                     _effects.send(
                         YekunUiEffect.ShowMessage(
-                            "Sıfırlama tamamlanamadı: ${err.message ?: "bilinmeyen hata"}"
+                            "Sıfırlama tamamlanamadı. Lütfen tekrar deneyin."
                         )
                     )
                 }
@@ -728,10 +731,10 @@ class YekunViewModel(
                         )
                     )
                 }
-                .onFailure { err ->
+                .onFailure {
                     _effects.send(
                         YekunUiEffect.ShowMessage(
-                            "Yedek oluşturulamadı: ${err.message ?: "bilinmeyen hata"}"
+                            "Yedek oluşturulamadı. Lütfen tekrar deneyin."
                         )
                     )
                 }
@@ -831,11 +834,18 @@ class YekunViewModel(
         } else {
             _effects.send(
                 YekunUiEffect.ShowMessage(
-                    error.message ?: "Google Drive işlemi başarısız oldu."
+                    driveUserMessage(
+                        error,
+                        "Google Drive işlemi başarısız oldu. Lütfen tekrar deneyin."
+                    )
                 )
             )
         }
     }
+
+    /** Drive katmanı kullanıcıya gösterilebilir Türkçe mesajlar üretir; ham istisna metni sızdırılmaz. */
+    private fun driveUserMessage(error: Throwable?, fallback: String): String =
+        (error as? DriveClientException)?.message?.takeIf { it.isNotBlank() } ?: fallback
 
     private fun connectDrive(accessToken: String) {
         viewModelScope.launch {
@@ -854,7 +864,7 @@ class YekunViewModel(
                     _effects.send(
                         YekunUiEffect.ShowMessage(
                             "Google izni alındı, ancak Drive'a erişilemedi: " +
-                                "${err.message ?: "bilinmeyen hata"}"
+                                driveUserMessage(err, "bağlantı doğrulanamadı.")
                         )
                     )
                 }
@@ -868,12 +878,11 @@ class YekunViewModel(
                     _control.update { it.copy(isDriveBusy = false, driveBusyMessage = null) }
                     _effects.send(YekunUiEffect.ShowMessage("Google Drive bağlantısı kesildi."))
                 }
-                .onFailure { err ->
+                .onFailure {
                     _control.update { it.copy(isDriveBusy = false, driveBusyMessage = null) }
                     _effects.send(
                         YekunUiEffect.ShowMessage(
-                            "Drive bağlantısı temizlenemedi: " +
-                                "${err.message ?: "bilinmeyen hata"}"
+                            "Drive bağlantısı temizlenemedi. Lütfen tekrar deneyin."
                         )
                     )
                 }
@@ -920,11 +929,11 @@ class YekunViewModel(
                         _effects.send(YekunUiEffect.ShowMessage(warning))
                     }
                 }
-                .onFailure { err ->
+                .onFailure {
                     clearPendingRestore()
                     _effects.send(
                         YekunUiEffect.ShowMessage(
-                            "Geri yükleme başarısız: ${err.message ?: "bilinmeyen hata"}"
+                            "Geri yükleme başarısız oldu. Lütfen tekrar deneyin."
                         )
                     )
                 }
@@ -1000,12 +1009,22 @@ class YekunViewModel(
                     errorMessage = null
                 )
             }
-            val result = updateRepository.downloadApk(release) { downloaded, total ->
-                if (total > 0L) {
-                    val fraction = (downloaded.toFloat() / total.toFloat()).coerceIn(0f, 1f)
-                    _updateSession.update { it.copy(progress = fraction) }
+            val result = updateRepository.downloadApk(
+                release = release,
+                onProgress = { downloaded, total ->
+                    if (total > 0L) {
+                        val fraction = (downloaded.toFloat() / total.toFloat()).coerceIn(0f, 1f)
+                        _updateSession.update { it.copy(progress = fraction) }
+                    }
+                },
+                onVerifying = {
+                    // K-25: indirme bittikten sonra SHA-256/APK kimlik doğrulaması sürerken
+                    // kullanıcıya "doğrulanıyor" durumu gerçekten gösterilir.
+                    _updateSession.update {
+                        it.copy(phase = UpdatePhase.VERIFYING, progress = 1f)
+                    }
                 }
-            }
+            )
             result.fold(
                 onSuccess = { file ->
                     _updateSession.update {
@@ -1223,11 +1242,9 @@ class YekunViewModel(
 
     private fun launchPersist(message: String, block: suspend () -> Unit) {
         viewModelScope.launch {
-            runCatching { block() }.onFailure { err ->
+            runCatching { block() }.onFailure {
                 _effects.send(
-                    YekunUiEffect.ShowMessage(
-                        "$message (${err.message ?: "bilinmeyen hata"})"
-                    )
+                    YekunUiEffect.ShowMessage(message)
                 )
             }
         }
@@ -1237,7 +1254,8 @@ class YekunViewModel(
         private val repository: YekunRepository,
         private val backupRepository: BackupRepository,
         private val updateRepository: UpdateRepository,
-        private val exchangeRateRepository: ExchangeRateRepository
+        private val exchangeRateRepository: ExchangeRateRepository,
+        private val clearLocalArtifacts: () -> Unit = {}
     ) : ViewModelProvider.Factory {
         @Suppress("UNCHECKED_CAST")
         override fun <T : ViewModel> create(modelClass: Class<T>): T {
@@ -1245,7 +1263,8 @@ class YekunViewModel(
                 repository,
                 backupRepository,
                 updateRepository,
-                exchangeRateRepository
+                exchangeRateRepository,
+                clearLocalArtifacts = clearLocalArtifacts
             ) as T
         }
     }

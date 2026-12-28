@@ -52,6 +52,8 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -85,6 +87,8 @@ fun SettingsScreen(
 ) {
     val colors = YekunTheme.colors
     var resetStep by remember { mutableStateOf(0) }
+    var confirmDisconnectDrive by remember { mutableStateOf(false) }
+    var confirmDriveOverwrite by remember { mutableStateOf(false) }
 
     Box(
         modifier = modifier
@@ -131,7 +135,7 @@ fun SettingsScreen(
                     )
                     SettingsSwitchCard(
                         title = "Parıltı Efekti",
-                        description = "Yalnızca Işıl Işıl OLED Koyu temada bakiye " +
+                        description = "Yalnızca OLED Koyu temada bakiye " +
                             "etrafında ışıltılı vurgu (varsayılan: kapalı)",
                         checked = state.settings.glowEnabled,
                         enabled = state.settings.themeMode == AppThemeMode.OLED_DARK,
@@ -160,26 +164,42 @@ fun SettingsScreen(
                 }
             }
 
-            item(key = "settings_updates") {
-                UpdatesSettingsSection(
-                    update = state.update,
-                    onCheckUpdates = { onEvent(YekunUiEvent.CheckForUpdates) },
-                    onSetAutoCheck = { enabled ->
-                        onEvent(YekunUiEvent.SetAutoUpdateCheckEnabled(enabled))
-                    },
-                    onDownloadAndInstall = {
-                        onEvent(YekunUiEvent.DownloadAndInstallUpdate)
-                    },
-                    onInstallReady = {
-                        onEvent(YekunUiEvent.InstallDownloadedUpdate)
-                    },
-                    onShowNotes = {
-                        onEvent(YekunUiEvent.SetReleaseNotesDialogVisible(true))
-                    },
-                    onCancelDownload = {
-                        onEvent(YekunUiEvent.CancelUpdateDownload)
-                    }
-                )
+            // U-22: Veri güvenliği (yedekleme/geri yükleme) etiket yönetiminin üstünde;
+            // güncelleme ayarları en alta alınır.
+            item(key = "settings_data") {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    SectionHeader("Yedekleme ve Geri Yükleme")
+                    DriveBackupCard(
+                        state = state,
+                        onConnect = onConnectDrive,
+                        onBackupNow = {
+                            if (state.driveBackupState.driveLastBackupEpochMillis > 0L) {
+                                confirmDriveOverwrite = true
+                            } else {
+                                onBackupToDrive()
+                            }
+                        },
+                        onRestore = onRestoreFromDrive,
+                        onDisconnect = { confirmDisconnectDrive = true }
+                    )
+                    SafBackupCard(
+                        onSaveSafBackup = onSaveSafBackup,
+                        onPickJsonImport = onPickJsonImport
+                    )
+                    DataActionCard(
+                        icon = YekunIcons.Summary,
+                        title = "CSV'ye Aktar (Excel)",
+                        description = "Tüm işlemleri tablo olarak paylaş",
+                        onClick = { onEvent(YekunUiEvent.RequestExportCsv) }
+                    )
+                    DataActionCard(
+                        icon = Icons.Rounded.Delete,
+                        title = "Tüm Verileri Sıfırla",
+                        description = "Yalnızca bu cihazdaki işlem ve etiketleri kalıcı olarak sil",
+                        onClick = { resetStep = 1 },
+                        destructive = true
+                    )
+                }
             }
 
             item(key = "settings_tags_header") {
@@ -219,34 +239,26 @@ fun SettingsScreen(
                 }
             }
 
-            item(key = "settings_data") {
-                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    SectionHeader("Yedekleme ve Geri Yükleme")
-                    DriveBackupCard(
-                        state = state,
-                        onConnect = onConnectDrive,
-                        onBackupNow = onBackupToDrive,
-                        onRestore = onRestoreFromDrive,
-                        onDisconnect = onDisconnectDrive
-                    )
-                    SafBackupCard(
-                        onSaveSafBackup = onSaveSafBackup,
-                        onPickJsonImport = onPickJsonImport
-                    )
-                    DataActionCard(
-                        icon = YekunIcons.Summary,
-                        title = "CSV'ye Aktar (Excel)",
-                        description = "Tüm işlemleri tablo olarak paylaş",
-                        onClick = { onEvent(YekunUiEvent.RequestExportCsv) }
-                    )
-                    DataActionCard(
-                        icon = Icons.Rounded.Delete,
-                        title = "Tüm Verileri Sıfırla",
-                        description = "İşlemleri ve özel etiketleri kalıcı olarak sil",
-                        onClick = { resetStep = 1 },
-                        destructive = true
-                    )
-                }
+            item(key = "settings_updates") {
+                UpdatesSettingsSection(
+                    update = state.update,
+                    onCheckUpdates = { onEvent(YekunUiEvent.CheckForUpdates) },
+                    onSetAutoCheck = { enabled ->
+                        onEvent(YekunUiEvent.SetAutoUpdateCheckEnabled(enabled))
+                    },
+                    onDownloadAndInstall = {
+                        onEvent(YekunUiEvent.DownloadAndInstallUpdate)
+                    },
+                    onInstallReady = {
+                        onEvent(YekunUiEvent.InstallDownloadedUpdate)
+                    },
+                    onShowNotes = {
+                        onEvent(YekunUiEvent.SetReleaseNotesDialogVisible(true))
+                    },
+                    onCancelDownload = {
+                        onEvent(YekunUiEvent.CancelUpdateDownload)
+                    }
+                )
             }
 
             item(key = "settings_footer") {
@@ -269,7 +281,9 @@ fun SettingsScreen(
                 title = { Text("Tüm Verileri Sıfırla") },
                 text = {
                     Text(
-                        "Tüm işlemler ve özel etiketler silinecek. Bu işlemden önce " +
+                        "Yalnızca bu cihazdaki tüm işlemler ve özel etiketler silinip " +
+                            "varsayılan etiketler geri yüklenecek. Google Drive yedeğiniz, " +
+                            "para birimi/tema/parıltı ayarlarınız korunur. Bu işlemden önce " +
                             "JSON yedeği almanız önerilir."
                     )
                 },
@@ -298,8 +312,10 @@ fun SettingsScreen(
                 title = { Text("Emin misiniz?") },
                 text = {
                     Text(
-                        "Bu işlem geri alınamaz. Tüm kasa kayıtları ve özel etiketler " +
-                            "kalıcı olarak silinecek."
+                        "Bu işlem geri alınamaz. Bu cihazdaki tüm kasa kayıtları ve özel " +
+                            "etiketler kalıcı olarak silinecek; geçici paylaşım kopyaları ve " +
+                            "indirilen güncelleme dosyaları temizlenecek. Drive yedeğiniz ve " +
+                            "ayarlarınız korunur."
                     )
                 },
                 confirmButton = {
@@ -318,6 +334,74 @@ fun SettingsScreen(
                 },
                 dismissButton = {
                     TextButton(onClick = { resetStep = 0 }) {
+                        Text("Vazgeç")
+                    }
+                }
+            )
+        }
+
+        // U-24: Drive yedeğinin üzerine yazma onayı (mevcut yedek varsa).
+        if (confirmDriveOverwrite) {
+            AlertDialog(
+                onDismissRequest = { confirmDriveOverwrite = false },
+                title = { Text("Drive yedeğinin üzerine yazılsın mı?") },
+                text = {
+                    Text(
+                        "Drive'daki son yedek (${formatDriveTimestamp(state.driveBackupState.driveLastBackupEpochMillis)}, " +
+                            "${formatFileSize(state.driveBackupState.driveLastBackupSizeBytes)}) " +
+                            "bu cihazdaki güncel verilerle değiştirilecek. Bu işlem geri alınamaz."
+                    )
+                },
+                confirmButton = {
+                    Button(
+                        onClick = {
+                            confirmDriveOverwrite = false
+                            onBackupToDrive()
+                        },
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = MaterialTheme.colorScheme.error,
+                            contentColor = MaterialTheme.colorScheme.onError
+                        )
+                    ) {
+                        Text("Üzerine Yaz")
+                    }
+                },
+                dismissButton = {
+                    TextButton(onClick = { confirmDriveOverwrite = false }) {
+                        Text("Vazgeç")
+                    }
+                }
+            )
+        }
+
+        // U-24: Drive bağlantısını kesme onayı.
+        if (confirmDisconnectDrive) {
+            AlertDialog(
+                onDismissRequest = { confirmDisconnectDrive = false },
+                title = { Text("Google Drive bağlantısı kesilsin mi?") },
+                text = {
+                    Text(
+                        "Google hesabınızın erişim izni kaldırılacak ve bu cihazdaki Drive " +
+                            "bağlantı bilgileri silinecek. Drive'daki mevcut yedek dosyalarınız " +
+                            "silinmez; yeniden bağlandığınızda geri yükleyebilirsiniz."
+                    )
+                },
+                confirmButton = {
+                    Button(
+                        onClick = {
+                            confirmDisconnectDrive = false
+                            onDisconnectDrive()
+                        },
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = MaterialTheme.colorScheme.error,
+                            contentColor = MaterialTheme.colorScheme.onError
+                        )
+                    ) {
+                        Text("Bağlantıyı Kes")
+                    }
+                },
+                dismissButton = {
+                    TextButton(onClick = { confirmDisconnectDrive = false }) {
                         Text("Vazgeç")
                     }
                 }
@@ -597,7 +681,9 @@ private fun SectionHeader(
 ) {
     Text(
         text = title,
-        modifier = modifier.padding(top = 4.dp),
+        modifier = modifier
+            .padding(top = 4.dp)
+            .semantics { heading() },
         style = MaterialTheme.typography.titleMedium,
         color = YekunTheme.colors.keyContent,
         fontWeight = FontWeight.Bold,

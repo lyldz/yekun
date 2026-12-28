@@ -17,6 +17,11 @@
 - **Rapor ve CSV:** Rapor ekranının tüm bölümleri aynı dönem filtresini izler; Rapor CSV'si seçili dönemi, Ayarlar CSV'si tüm işlemleri aktarır.
 - **Arayüz ve erişilebilirlik:** Açık tema kontrastı iyileştirildi; dinamik koyu temada gelir onay tuşu okunur; animasyonlar 240 ms altına indirildi, bouncy spring kaldırıldı; tüm sayısal stiller `tnum`; 48 dp dokunma hedefleri, seçim durumu semantiği, görünür `FilterChip` seçimi, boş durum aksiyonları, düzenleme sheet'inde klavye uyumu ve büyük yazı tipi taşma düzeltmeleri.
 - **Güncelleyici güvenliği:** Güncelleme indirmeleri yalnız izinli GitHub HTTPS adreslerinden ve sınırlı boyutta yapılır; APK'nın paket adı, sürüm kodu ve imzası kurulumdan önce doğrulanır; iptal/yeniden deneme yarışları giderildi.
+- **Onaylar ve sıfırlama:** Etiket silme, Drive bağlantısını kesme ve mevcut Drive yedeğinin üzerine yazma artık onay ister. “Tüm Verileri Sıfırla” yalnız bu cihazdaki işlem ve özel etiketleri siler (varsayılan etiketler geri gelir); Drive yedeğiniz ve ayarlarınız korunur, geçici paylaşım kopyaları ile indirilen güncelleme dosyaları temizlenir.
+- **Diyaloglar:** Dönem Özeti, sürüm notları ve para birimi listesi küçük ekranlarda/büyük yazı tipinde kaydırılabilir; kurlar yüklenmeden para birimi seçici yanıltıcı seçim sunmaz.
+- **Güncelleme durumu:** İndirme sonrası doğrulama sırasında “doğrulanıyor” durumu gösterilir; kurulum ekranı açılamazsa indirilen APK temizlenir.
+- **Ayarlar ve adlandırma:** Yedekleme bölümü ayarlarda daha üstte; tema adı `OLED Koyu`; ekran okuyucu etiketleri başlıklarla tutarlı; hata mesajları sade Türkçe.
+- **Temizlik:** Kullanılmayan ikon, string ve bildirim görseli kaldırıldı; release kaynakları yalnız `tr` ile filtrelenir; arayüz Türkçe/LTR olduğu için `supportsRtl` kapatıldı.
 
 ### CI, release ve tedarik zinciri
 - Release iş akışı tag (`v100.xx`) ile `versionName`/`versionCode` eşleşmesini ve tag commit'inin `origin/main` atası olduğunu doğrular; yanlış tag'te kalıcı güncelleme döngüsü riski kapatıldı.
@@ -30,4 +35,4 @@
 
 ### Geçiş notları
 - `v100.01` debug imzalı olduğu için `v100.02` öncesinde kaldırılması gerekir; `v100.02` ve sonrası aynı release anahtarıyla imzalanır.
-- `v100.05`'ten geçiş doğrudan yapılabilir; veritabanı şeması v2 olarak kalmıştır (ek migrasyon yoktur).
+- `v100.05`'ten geçiş doğrudan yapılabilir; veritabanı şeması v2'den v3'e otomatik geçer (gelir etiketi `kind` sütunu ve gelir varsayılanları; ek işlem gerekmez).

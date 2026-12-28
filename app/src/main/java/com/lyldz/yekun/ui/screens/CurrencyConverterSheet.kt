@@ -140,6 +140,12 @@ fun CurrencyConverterSheet(
             title = if (side == CurrencySide.FROM) "Kaynak para birimi" else "Hedef para birimi",
             selectedCode = if (side == CurrencySide.FROM) state.fromCode else state.toCode,
             rates = state.rates,
+            emptyMessage = when {
+                state.errorMessage != null -> "Kurlar yüklenemedi. Para birimi seçmek için " +
+                    "önce kurları yenileyin."
+                state.isRefreshing -> "Kurlar yükleniyor…"
+                else -> "Kurlar hazırlanıyor…"
+            },
             onSelect = { code ->
                 onEvent(
                     if (side == CurrencySide.FROM) {
@@ -175,7 +181,7 @@ private fun ConverterHeader(onDismiss: () -> Unit) {
         )
         CircleIconButton(
             icon = Icons.Rounded.Close,
-            contentDescription = "Döviz çeviriciyi kapat",
+            contentDescription = "Döviz Çevirici'yi kapat",
             onClick = onDismiss
         )
     }
@@ -500,6 +506,7 @@ private fun CurrencyPickerDialog(
     title: String,
     selectedCode: String,
     rates: Map<String, BigDecimal>,
+    emptyMessage: String,
     onSelect: (String) -> Unit,
     onDismiss: () -> Unit
 ) {
@@ -508,52 +515,62 @@ private fun CurrencyPickerDialog(
         onDismissRequest = onDismiss,
         title = { Text(title) },
         text = {
-            LazyColumn(
-                modifier = Modifier
-                    .heightIn(max = 420.dp)
-                    .selectableGroup()
-            ) {
-                items(items = SupportedCurrencies.all, key = { it.code }) { currency ->
-                    // Kurlar henüz yoksa hangisinin eksik olduğu bilinmez; hepsi seçilebilir.
-                    val available = rates.isEmpty() || currency.code in rates
-                    val selected = currency.code == selectedCode
-                    val color = when {
-                        !available -> colors.mutedText
-                        selected -> MaterialTheme.colorScheme.primary
-                        else -> colors.keyContent
-                    }
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .heightIn(min = 48.dp)
-                            .selectable(
-                                selected = selected,
-                                enabled = available,
-                                role = Role.RadioButton,
-                                onClick = { onSelect(currency.code) }
+            // U-29/U-19: Kurlar yokken yanıltıcı seçilebilir liste gösterilmez; liste
+            // yüklendiğinde 320 dp'lik kaydırılabilir alanda sunulur.
+            if (rates.isEmpty()) {
+                Text(
+                    text = emptyMessage,
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = colors.mutedText
+                )
+            } else {
+                LazyColumn(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(max = 320.dp)
+                        .selectableGroup()
+                ) {
+                    items(items = SupportedCurrencies.all, key = { it.code }) { currency ->
+                        val available = currency.code in rates
+                        val selected = currency.code == selectedCode
+                        val color = when {
+                            !available -> colors.mutedText
+                            selected -> MaterialTheme.colorScheme.primary
+                            else -> colors.keyContent
+                        }
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .heightIn(min = 48.dp)
+                                .selectable(
+                                    selected = selected,
+                                    enabled = available,
+                                    role = Role.RadioButton,
+                                    onClick = { onSelect(currency.code) }
+                                )
+                                .padding(vertical = 12.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(12.dp)
+                        ) {
+                            Text(
+                                text = currency.code,
+                                style = MaterialTheme.typography.titleSmall,
+                                color = color,
+                                fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                                modifier = Modifier.width(44.dp)
                             )
-                            .padding(vertical = 12.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(12.dp)
-                    ) {
-                        Text(
-                            text = currency.code,
-                            style = MaterialTheme.typography.titleSmall,
-                            color = color,
-                            fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
-                            modifier = Modifier.width(44.dp)
-                        )
-                        Text(
-                            text = if (available) currency.name else "${currency.name} (kur yok)",
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = color,
-                            modifier = Modifier.weight(1f)
-                        )
-                        Text(
-                            text = currency.symbol,
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = color
-                        )
+                            Text(
+                                text = if (available) currency.name else "${currency.name} (kur yok)",
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = color,
+                                modifier = Modifier.weight(1f)
+                            )
+                            Text(
+                                text = currency.symbol,
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = color
+                            )
+                        }
                     }
                 }
             }

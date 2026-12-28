@@ -68,7 +68,7 @@ class YekunViewModelTagTest {
     private suspend fun YekunViewModel.await(predicate: (YekunUiState) -> Boolean): YekunUiState =
         withTimeout(30_000) { state.first { it.isReady && predicate(it) } }
 
-    private fun viewModel(): YekunViewModel {
+    private fun viewModel(clearLocalArtifacts: () -> Unit = {}): YekunViewModel {
         val settings = SettingsDataStore(context)
         val viewModel = YekunViewModel(
             repository = YekunRepository(database, settings),
@@ -77,7 +77,8 @@ class YekunViewModelTagTest {
                 context = context,
                 preferences = UpdatePreferences(context)
             ),
-            exchangeRateRepository = ExchangeRateRepository(context = context)
+            exchangeRateRepository = ExchangeRateRepository(context = context),
+            clearLocalArtifacts = clearLocalArtifacts
         )
         collector.launch { viewModel.state.collect {} }
         return viewModel
@@ -149,5 +150,26 @@ class YekunViewModelTagTest {
         val prim = updated.tags.first { it.name == "Prim" }
         assertEquals(TagKind.INCOME, prim.kind)
         assertEquals(prim.id, updated.selectedTagId)
+    }
+
+    @Test
+    fun resetAllData_restoresDefaultTags_andClearsLocalArtifacts() = runBlocking {
+        var clearCalls = 0
+        val viewModel = viewModel { clearCalls++ }
+        viewModel.await { it.tags.isNotEmpty() }
+
+        viewModel.onEvent(YekunUiEvent.AddCustomTag("Prim", 0xFF2DD4BFL))
+        viewModel.await { state -> state.tags.any { it.name == "Prim" } }
+
+        viewModel.onEvent(YekunUiEvent.ResetAllData)
+        val reset = viewModel.await { state ->
+            state.tags.none { it.name == "Prim" } &&
+                state.tags.size == DefaultTags.list.size &&
+                state.totalTransactionCount == 0
+        }
+
+        assertTrue(reset.tags.any { it.name == "Maaş" && it.kind == TagKind.INCOME })
+        assertTrue(reset.tags.all { it.id > 0L })
+        assertEquals(1, clearCalls)
     }
 }

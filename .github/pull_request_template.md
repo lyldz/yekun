@@ -12,6 +12,7 @@ Closes #
 ## Doğrulama
 
 - [ ] `./gradlew testDebugUnitTest` başarılı
+- [ ] `./gradlew lintDebug` başarılı (0 hata)
 - [ ] `./gradlew assembleDebug` (gerekirse `assembleRelease`) başarılı
 - [ ] Cihazda/emülatörde denendi (ilgiliyse)
 

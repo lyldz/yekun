@@ -50,6 +50,10 @@ android {
         targetCompatibility = JavaVersion.VERSION_17
     }
 
+    androidResources {
+        localeFilters += "tr"
+    }
+
     kotlinOptions {
         jvmTarget = "17"
     }
@@ -66,7 +70,6 @@ android {
     }
 
     testOptions {
-        unitTests.isReturnDefaultValues = true
         unitTests.isIncludeAndroidResources = true
     }
 }

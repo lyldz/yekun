@@ -58,8 +58,8 @@
 - İlk açılışta boş kasa için "Maaşını girerek başla" ipucu ve hızlı maaş ekleme; ipucu kapatılabilir.
 
 ### Temalar ve OLED Parıltı
-- Üç tema modu: **Buckwheat Açık** (sıcak krem zemin, adaçayı yeşili vurgu), **Işıl Işıl OLED Koyu** (`#000000` saf siyah zemin, parlayan bakiye) ve **Sistem / Dinamik** (Android 12+ duvar kağıdı renkleriyle uyumlu Material You; alt sürümlerde sistem açık/koyu moduna göre Buckwheat/OLED).
-- Açılıp kapatılabilir radial parıltı (varsayılan **kapalı**): `Işıl Işıl OLED Koyu` temada bakiye metninin arkasında geniş dış halka ve sıkı iç çekirdek ışıması, dikey degrade metin ve yumuşak gölge. Sistem/Dinamik koyu temada kapalıdır.
+- Üç tema modu: **Buckwheat Açık** (sıcak krem zemin, adaçayı yeşili vurgu), **OLED Koyu** (`#000000` saf siyah zemin, yüksek kontrast) ve **Sistem / Dinamik** (Android 12+ duvar kağıdı renkleriyle uyumlu Material You; alt sürümlerde sistem açık/koyu moduna göre Buckwheat/OLED).
+- Açılıp kapatılabilir radial parıltı (varsayılan **kapalı**): yalnız `OLED Koyu` temada bakiye metninin arkasında geniş dış halka ve sıkı iç çekirdek ışıması, dikey degrade metin ve yumuşak gölge. Sistem/Dinamik koyu temada kapalıdır.
 - Bakiye durumuna göre renk vurgusu: sağlıklı (yeşil), uyarı (kalan gelirin %20'si veya altı, sarı) ve negatif (kırmızı).
 - İşlem eklendiğinde, düzenlendiğinde veya silindiğinde bakiye metninde kısa nabız animasyonu.
 
@@ -98,7 +98,8 @@
 - Geri yükleme `Room` `withTransaction` içinde atomiktir; herhangi bir adımda hata olursa tüm değişiklikler geri alınır. `uuid` sütunu şema v2'de benzersiz dizinle korunur.
 - İsteğe bağlı Google Drive yedeği: `appDataFolder` içinde `yekun_backup_v1.json` dosyası; OkHttp ile Drive API v3, `Identity.getAuthorizationClient` ile yetkilendirme, bağlantı keserken `revokeAccess`; 401 hatasında belirteci yenileyip bir kez yeniden dener.
 - Drive kartında son yedek tarihi ve dosya boyutu gösterilir; Drive'dan gelen yedek indirilip doğrulandıktan sonra aynı onay akışına sunulur.
-- Ayarlardan iki aşamalı onayla **Tüm Verileri Sıfırla** (işlemleri ve özel etiketleri kalıcı olarak siler).
+- Etiket silme, Drive bağlantısını kesme ve mevcut Drive yedeğinin üzerine yazma işlemleri onay diyaloğu ister; Drive'daki yedekler bağlantı kesildiğinde silinmez.
+- Ayarlardan iki aşamalı onayla **Tüm Verileri Sıfırla**: yalnız bu cihazdaki işlemler ve özel etiketler kalıcı olarak silinir, varsayılan etiketler geri yüklenir; Drive yedeğiniz, para birimi/tema/parıltı ayarlarınız ve döviz önbelleği korunur. Geçici paylaşım kopyaları (`cache/exports`) ve indirilen güncelleme dosyaları (`files/updates`) da temizlenir.
 
 ### Uygulama İçi Güncelleme
 - Açılışta soğuk başlangıçta, arayüzü bloklamadan GitHub Releases API'sinden en son sürüm denetlenir (`api.github.com/repos/lyldz/yekun/releases/latest`). **Başarılı denetimde yalnızca tek istek** atılır. REST API internet yokluğu, zaman aşımı, 403/429 hız sınırı, 5xx veya bozuk yanıtla başarısız olursa sürüm bilgisi GitHub web `releases/latest` yönlendirmesinden alınır; sürüm notu yalnızca `releases.atom` akışından okunur (**Atom sürüm tespiti yapmaz**). Atom başarısız olursa güncelleme çalışmaya devam eder, sürüm notu boş kalır; web yönlendirmesi de başarısız olursa denetim sessizce başarısız olur. **Otomatik güncelleme denetimi kapalıysa açılışta hiçbir güncelleme isteği yapılmaz** (0 istek); manuel "Güncellemeleri Denetle" yine çalışır.
@@ -213,6 +214,8 @@ Release imzalama `KEYSTORE_FILE`, `KEYSTORE_PASSWORD`, `KEY_ALIAS` ve `KEY_PASSW
 
 Android SDK konumu `local.properties` içindeki `sdk.dir` ile veya `ANDROID_HOME` ortam değişkeniyle tanımlanır (`local.properties` git'e eklenmez).
 
+Kaynak filtresi: `app/build.gradle.kts` içinde `androidResources.localeFilters += "tr"` tanımlıdır; kütüphanelerden gelen `tr` dışı yerelleştirmeler APK'ya dahil edilmez. Ölçüm (2026-12-28, `v100.05` → v100.06 çalışma ağacı): imzasız release APK **2.141.472 B → 1.896.728 B** (−244.744 B, ≈ −%11,4); `resources.arsc` 302.212 B → 24.728 B; APK'daki dil yapılandırması yalnız `tr` (+ varsayılan). `unitTests.isReturnDefaultValues` kaldırılmıştır; Android'e bağımlı birim testleri Robolectric ile çalışır.
+
 ---
 
 ## Sürümleme, CI ve Yayın
@@ -241,7 +244,7 @@ Sürüm bump'ı `app/build.gradle.kts` içindeki `versionName` ve `versionCode`'
 
 - **CI** ([`.github/workflows/ci.yml`](.github/workflows/ci.yml)): `main`'e push, tüm pull request'ler ve `workflow_dispatch` ile çalışır. `build` job'ı `./gradlew testDebugUnitTest lintDebug assembleDebug --continue --stacktrace` çalıştırır; test ve lint raporları (`app/build/reports/tests/testDebugUnitTest`, `app/build/test-results/testDebugUnitTest`, `app/build/reports/lint-results-debug.*`) her durumda artefakt olarak yüklenir. `main` push ve `workflow_dispatch`'te ayrı `release-check` job'ı imzasız `assembleRelease` (R8, kaynak küçültme, `lintVitalRelease`) çalıştırır ve `app-release-unsigned.apk` üretildiğini doğrular. `concurrency` aynı ref için eski koşuyu iptal eder; `timeout-minutes` 30'dur. `feat/**` push tetikleyicisi kaldırıldı; özellik dalları PR üzerinden test edilir.
 - **Release** ([`.github/workflows/release.yml`](.github/workflows/release.yml)): `v*` tag push'unda çalışır. `build` job'ı `contents: read`, `publish` job'ı yalnız yayın için `contents: write` iznine sahiptir. Build job'ı tag ↔ sürüm ve tag-in-main doğrulaması, 4 keystore secret'ının erken kontrolü, `testDebugUnitTest lintDebug assembleRelease`, sabit `$ANDROID_HOME/build-tools/35.0.0/apksigner` ile imza doğrulaması, beklenen sertifika SHA-256 assert'i (`5844d402…c651c493`), `sha256sum -c` kontrolü yapar; imzalı `app-release.apk`'in varlığını ve `app-release-unsigned.apk`'in bulunmamasını doğrular. Publish job'ı artefaktları indirip `sha256sum -c` sonrası `gh release create --notes-file ... --verify-tag --latest` ile yayınlar; mevcut bir release'in üzerine yazmaz. `generate_release_notes` kapalıdır; notlar Türkçe `release-notes.md` (veya `CHANGELOG.md` bloğu) kaynağından gelir.
-- **Tedarik zinciri:** Tüm action'lar tam commit SHA'sına pinlidir (`actions/checkout` v7.0.1, `actions/setup-java` v6.3.0, `gradle/actions/setup-gradle` v5.0.2, `actions/upload-artifact` v7.0.2, `actions/download-artifact` v8.0.2); `actions/checkout` `persist-credentials: false` kullanır. `gradle/actions` v6, ticari `gradle-actions-caching` bileşeni için ek lisans şartları getirdiğinden bilinçli olarak MIT lisanslı v5.0.2'de kalınmıştır; lisans kararı sahibe aittir. Action güncellemeleri için Dependabot (`github-actions`) önerilir (bu turda eklenmedi).
+- **Tedarik zinciri:** Tüm action'lar tam commit SHA'sına pinlidir (`actions/checkout` v7.0.1, `actions/setup-java` v6.3.0, `gradle/actions/setup-gradle` v5.0.2, `actions/upload-artifact` v7.0.2, `actions/download-artifact` v8.0.2); `actions/checkout` `persist-credentials: false` kullanır. `gradle/actions` v6, ticari `gradle-actions-caching` bileşeni için ek lisans şartları getirdiğinden bilinçli olarak MIT lisanslı v5.0.2'de kalınmıştır; lisans kararı sahibe aittir. `.github/dependabot.yml` ile `github-actions` ve `gradle` bağımlılıkları için haftalık Dependabot PR'ları yapılandırılmıştır; Dependabot yalnız öneri PR'ı açar, otomatik merge yapmaz.
 - **Wrapper bütünlüğü:** `gradle/wrapper/gradle-wrapper.properties` içinde `distributionSha256Sum` (Gradle 8.14.3: `bd711022…2c5f3531`) tanımlıdır; Gradle indirilen dağıtımı doğrular. `gradlew` ve `gradle-wrapper.jar` bu turda değiştirilmedi; Gradle 8.14.3 şablonuyla yeniden üretilmeleri önerilir (`./gradlew wrapper --gradle-version 8.14.3`) — bu komut Gradle çalıştırır ve ayrı bir bakım PR'ında yapılmalıdır.
 - **Bellek/performans:** `gradle.properties` içinde `org.gradle.jvmargs=-Xmx4g`, `org.gradle.parallel=true`, `org.gradle.caching=true` tanımlıdır; `configuration-cache` bilinçli olarak kapalıdır. 2 GB veya daha az RAM'li ortamlarda `-Xmx2g` kullanın (ör. `./gradlew ... -Dorg.gradle.jvmargs=-Xmx2g`). Not: `org.gradle.caching=true`, KGP 2.1.21'in build-cache CVE'si (B-08; düzeltme Kotlin 2.4.20+) kapatılana kadar yalnız güvenilir cache ile kullanılmalıdır; CI'da setup-gradle cache'i varsayılan olarak yalnız `main`'de yazar.
 - **v100.02 olayı (tarihsel not):** `v100.02` release koşusu (run `51599874467`, 2026-12-24) "Test and assemble release" adımında başarısız oldu; log erişimi 403 olduğu için kök neden doğrulanamadı ve asset'ler workflow dışında elle yüklendi. İlk otomatik başarılı yayın `v100.03`'tür. Bu nedenle release artık build/publish olarak ayrıldı, test/lint raporları başarısızlıkta da artefakt olarak saklanır ve publish öncesi doğrulamalar sıkılaştırıldı. Başarısız bir koşu için GitHub Actions'ta **Re-run failed jobs** kullanın; yayınlanmış bir tag/release'i silip yeniden push etmeyin, gerekirse `gh release upload`/`gh release edit` ile düzeltin.
@@ -294,7 +297,7 @@ Başlıca ayarlar (varsayılanlar koddan alınmıştır):
 
 | Ayar | Varsayılan | Aralık / Seçenekler |
 |---|---|---|
-| Tema | `Işıl Işıl OLED Koyu` | Buckwheat Açık, Işıl Işıl OLED Koyu, Sistem / Dinamik |
+| Tema | `OLED Koyu` | Buckwheat Açık, OLED Koyu, Sistem / Dinamik |
 | Parıltı Efekti | Kapalı | Açık / Kapalı |
 | Para Birimi | `₺` (Türk Lirası) | `₺`, `$`, `€`, `£` |
 | Haptik Geri Bildirim | Açık | Açık / Kapalı |
@@ -304,7 +307,7 @@ Ayarlar ekranındaki **Etiket Yönetimi** bölümünden etiket ekleyebilir, adı
 
 ### Arayüz Dili ve Metinler
 
-Arayüz dili yalnızca **Türkçe**'dir (TR-only); `values-en` gibi bir çeviri kaynağı yoktur. Kullanıcıya dönük metinlerin yaklaşık tamamı Kotlin dosyalarında sabit yazılmıştır; `app/src/main/res/values/strings.xml` içinde pratikte yalnızca `app_name` kullanılır (kalan girdilerin çoğu kullanılmıyor, `UnusedResources` lint uyarısı verir). Yeni bir dil eklemek veya metinleri çevirmek, sabit metinlerin `stringResource`'a taşınmasını gerektirir (bkz. [UPGRADE_PLAN.md](UPGRADE_PLAN.md)).
+Arayüz dili yalnızca **Türkçe**'dir (TR-only) ve düzen soldan sağa (LTR) kabul edilir; `values-en` gibi bir çeviri kaynağı yoktur, `supportsRtl="false"` ve `androidResources.localeFilters += "tr"` tanımlıdır. Kullanıcıya dönük metinlerin tamamına yakını Kotlin dosyalarında sabit yazılmıştır; `app/src/main/res/values/strings.xml` içinde yalnızca `app_name` bulunur (kullanılmayan 15 string ve `ic_stat_yekun.xml` kaldırıldı; `UnusedResources` 0). Yeni bir dil eklemek veya metinleri çevirmek, sabit metinlerin `stringResource`'a taşınmasını gerektirir (bkz. [UPGRADE_PLAN.md](UPGRADE_PLAN.md)).
 
 ### İzinler
 
@@ -314,7 +317,13 @@ Arayüz dili yalnızca **Türkçe**'dir (TR-only); `values-en` gibi bir çeviri 
 
 ## Yol Haritası
 
-v100.06 hedefleri, P0/P1 kapsamı, kalite kapısı ve dalga planı [UPGRADE_PLAN.md](UPGRADE_PLAN.md) dosyasındadır. Sürüm geçmişi [CHANGELOG.md](CHANGELOG.md) ve [etiketler](https://github.com/lyldz/yekun/tags) (`v100.01` – `v100.05`; `v100.06` planlanıyor) üzerinden izlenebilir.
+v100.06 hedefleri, P0/P1/P2 kapsamı, kalite kapısı ve dalga planı [UPGRADE_PLAN.md](UPGRADE_PLAN.md) dosyasındadır. Sürüm geçmişi [CHANGELOG.md](CHANGELOG.md) ve [etiketler](https://github.com/lyldz/yekun/tags) (`v100.01` – `v100.05`; `v100.06` planlanıyor) üzerinden izlenebilir.
+
+## Katkı ve Güvenlik
+
+- Katkı kuralları, geliştirme ortamı ve test komutları: [CONTRIBUTING.md](CONTRIBUTING.md).
+- Güvenlik açığı bildirimi (özel kanal) ve kapsam: [SECURITY.md](SECURITY.md). Lütfen güvenlik sorunlarını genel issue olarak açmayın.
+- Hata/öneri kayıtları için `.github/ISSUE_TEMPLATE/` şablonları kullanılır.
 
 ## Lisans
 

@@ -32,7 +32,8 @@ class MainActivity : ComponentActivity() {
             app.repository,
             app.backupRepository,
             app.updateRepository,
-            app.exchangeRateRepository
+            app.exchangeRateRepository,
+            app::clearLocalArtifacts
         )
         setContent {
             val viewModel: YekunViewModel = viewModel(factory = factory)

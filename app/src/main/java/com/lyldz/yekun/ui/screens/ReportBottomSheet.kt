@@ -384,7 +384,7 @@ private fun ReportHeroCard(
                     text = amountText,
                     style = MaterialTheme.typography.headlineSmall.copy(
                         fontFeatureSettings = "tnum",
-                        fontWeight = FontWeight.ExtraBold
+                        fontWeight = FontWeight.Bold
                     ),
                     color = if (isRemaining) itemAccent else colors.keyContent,
                     maxLines = 1,

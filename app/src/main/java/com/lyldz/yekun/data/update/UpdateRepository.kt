@@ -223,6 +223,7 @@ class UpdateRepository(
      */
     suspend fun downloadApk(
         release: LatestRelease,
+        onVerifying: () -> Unit = {},
         onProgress: (downloadedBytes: Long, totalBytes: Long) -> Unit = { _, _ -> }
     ): Result<File> = runCatching {
         withContext(Dispatchers.IO) {
@@ -257,6 +258,7 @@ class UpdateRepository(
                 val target = File(updatesDir, release.apkFileName)
 
                 if (target.isFile && target.length() > 0L && safeSha256Hex(target) == expectedSha) {
+                    onVerifying()
                     val verification = apkVerifier(target)
                     if (verification.isFailure) {
                         target.delete()
@@ -283,6 +285,8 @@ class UpdateRepository(
                     try {
                         downloadToFile(apkAsset.downloadUrl, temporary, expectedSize, onProgress)
                         currentCoroutineContext().ensureActive()
+                        // K-25: indirme tamamlandı; SHA-256 ve APK kimlik doğrulaması başlıyor.
+                        onVerifying()
                         val actualSha = sha256Hex(temporary)
                         if (actualSha != expectedSha) {
                             throw UpdateException("İndirme doğrulanamadı (SHA-256 uyuşmuyor).")

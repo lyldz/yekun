@@ -1,0 +1,38 @@
+name: Özellik / iyileştirme önerisi
+description: Yekün'ün kapsamına uygun bir fikir veya iyileştirme önerin.
+title: "[Öneri] "
+labels: ["enhancement"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Öneri göndermeden önce README'deki **Kapsam Dışı (Asla Eklenmeyecekler)**
+        listesine göz atın: günlük harcama limiti, reklam/abonelik, sosyal akış,
+        zorunlu bulut hesabı ve yapay zekâ koç kapsam dışıdır.
+  - type: textarea
+    id: problem
+    attributes:
+      label: Çözmek istediğiniz sorun
+      description: Hangi günlük kullanımda zorlanıyorsunuz?
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: Öneriniz
+      description: Nasıl çalışmasını istersiniz? Sade ve çevrimdışı öncelikli kalmalı.
+    validations:
+      required: true
+  - type: textarea
+    id: alternatives
+    attributes:
+      label: Değerlendirdiğiniz alternatifler
+    validations:
+      required: false
+  - type: checkboxes
+    id: scope
+    attributes:
+      label: Kapsam kontrolü
+      options:
+        - label: README'deki "Kapsam Dışı" listesini okudum; önerim bu listeyle çelişmiyor.
+          required: true

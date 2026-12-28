@@ -1,0 +1,61 @@
+name: Hata bildirimi
+description: Uygulamada beklenmeyen bir davranış bildirin.
+title: "[Hata] "
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Güvenlik açıkları için lütfen bu formu kullanmayın; [SECURITY.md](../../SECURITY.md)
+        içindeki özel kanaldan bildirin.
+  - type: textarea
+    id: summary
+    attributes:
+      label: Sorunun özeti
+      description: Ne oldu, hangi ekranda?
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Tekrar üretme adımları
+      placeholder: |
+        1. Uygulamayı açın
+        2. Gider ekleyin...
+        3. ...
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: Beklenen davranış
+    validations:
+      required: true
+  - type: textarea
+    id: actual
+    attributes:
+      label: Gerçek davranış
+    validations:
+      required: true
+  - type: input
+    id: app_version
+    attributes:
+      label: Uygulama sürümü
+      description: Ayarlar ekranının alt yazısındaki "Yekün · v..." değeri.
+      placeholder: "v100.06 (10006)"
+    validations:
+      required: true
+  - type: input
+    id: device
+    attributes:
+      label: Cihaz ve Android sürümü
+      placeholder: "Örn. Pixel 7, Android 15"
+    validations:
+      required: true
+  - type: textarea
+    id: extra
+    attributes:
+      label: Ek bilgiler
+      description: Ekran görüntüsü, tema modu veya yedek/geri yükleme gibi ek bağlam.
+    validations:
+      required: false

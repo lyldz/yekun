@@ -389,10 +389,6 @@ class BackupRepository(
         return runCatching { Instant.parse(iso).toEpochMilli() }.getOrNull()
     }
 
-    suspend fun markDriveConnected() {
-        backupPreferences.setConnected(true)
-    }
-
     suspend fun clearDriveState() {
         backupPreferences.clearDriveState()
     }

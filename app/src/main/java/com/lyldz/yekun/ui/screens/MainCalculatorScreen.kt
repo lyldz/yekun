@@ -371,13 +371,13 @@ private fun TopBar(
 
             TopBarIconButton(
                 icon = YekunIcons.Wallet,
-                contentDescription = "Rapor ve bütçe",
+                contentDescription = "Bütçe ve Rapor",
                 onClick = { onEvent(YekunUiEvent.SetReportSheetVisible(true)) }
             )
 
             TopBarIconButton(
                 icon = YekunIcons.Exchange,
-                contentDescription = "Döviz çevirici",
+                contentDescription = "Döviz Çevirici",
                 onClick = { onEvent(YekunUiEvent.OpenCurrencyConverter) }
             )
         }
@@ -674,7 +674,7 @@ private fun LiveInputReadout(
             while (currentSp > minSp) {
                 val style = TextStyle(
                     fontFamily = FontFamily.SansSerif,
-                    fontWeight = FontWeight.ExtraBold,
+                    fontWeight = FontWeight.Bold,
                     fontSize = currentSp.sp,
                     letterSpacing = (-0.6).sp,
                     fontFeatureSettings = "tnum"
@@ -699,7 +699,7 @@ private fun LiveInputReadout(
             overflow = TextOverflow.Ellipsis,
             style = TextStyle(
                 fontFamily = FontFamily.SansSerif,
-                fontWeight = FontWeight.ExtraBold,
+                fontWeight = FontWeight.Bold,
                 fontSize = fittedFontSize,
                 letterSpacing = (-0.6).sp,
                 fontFeatureSettings = "tnum"

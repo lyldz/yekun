@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
@@ -183,7 +184,43 @@ fun RenameTagDialog(
     onDelete: () -> Unit
 ) {
     var name by remember(tag.id) { mutableStateOf(tag.name) }
+    var confirmDelete by remember(tag.id) { mutableStateOf(false) }
     val focusManager = LocalFocusManager.current
+
+    // U-24: Etiket silme geri alınamaz; tek dokunuşta silmek yerine açık onay istenir.
+    if (confirmDelete) {
+        AlertDialog(
+            onDismissRequest = { confirmDelete = false },
+            title = { Text("Etiketi sil?") },
+            text = {
+                Text(
+                    "\"${tag.name}\" etiketi silinecek. Bu etikete ait geçmiş kayıtlar " +
+                        "korunur; kayıtlarda etiket adı görünmeye devam eder. Bu işlem " +
+                        "geri alınamaz."
+                )
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        confirmDelete = false
+                        onDelete()
+                    },
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = MaterialTheme.colorScheme.error,
+                        contentColor = MaterialTheme.colorScheme.onError
+                    )
+                ) {
+                    Text("Etiketi Sil")
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { confirmDelete = false }) {
+                    Text("Vazgeç")
+                }
+            }
+        )
+        return
+    }
 
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -200,7 +237,7 @@ fun RenameTagDialog(
                     modifier = Modifier.fillMaxWidth()
                 )
                 TextButton(
-                    onClick = onDelete,
+                    onClick = { confirmDelete = true },
                     colors = ButtonDefaults.textButtonColors(
                         contentColor = MaterialTheme.colorScheme.error
                     )
@@ -305,8 +342,10 @@ fun PeriodSummaryDialog(
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
+                    .heightIn(max = 360.dp)
                     .clip(RoundedCornerShape(14.dp))
                     .background(YekunTheme.colors.topCardSurface)
+                    .verticalScroll(rememberScrollState())
                     .padding(14.dp)
             ) {
                 Text(

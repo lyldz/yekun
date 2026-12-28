@@ -39,8 +39,8 @@ enum class AppThemeMode(val label: String, val description: String) {
         description = "Sıcak krem zemin, adaçayı yeşili vurgu"
     ),
     OLED_DARK(
-        label = "Işıl Işıl OLED Koyu",
-        description = "Saf siyah #000000 zemin, parlayan bakiye"
+        label = "OLED Koyu",
+        description = "Saf siyah #000000 zemin, yüksek kontrast"
     ),
     SYSTEM_DYNAMIC(
         label = "Sistem / Dinamik",

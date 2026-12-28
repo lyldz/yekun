@@ -54,6 +54,7 @@ import androidx.core.content.FileProvider
 import androidx.core.view.WindowCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.compose.LifecycleResumeEffect
+import com.lyldz.yekun.YekunApplication
 import com.lyldz.yekun.data.backup.DriveAuthManager
 import com.lyldz.yekun.data.backup.DriveAuthManager.DriveAuthOutcome
 import com.lyldz.yekun.data.backup.MAX_BACKUP_BYTES
@@ -332,26 +333,37 @@ private fun YekunAppContent(
                 }
                 is YekunUiEffect.InstallUpdate -> {
                     val apkFile = File(effect.apkPath)
-                    val uri = FileProvider.getUriForFile(
-                        context,
-                        "${context.packageName}.fileprovider",
-                        apkFile
-                    )
-                    val installIntent = Intent(Intent.ACTION_VIEW).apply {
-                        setDataAndType(uri, "application/vnd.android.package-archive")
-                        addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-                        addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                    val updateRepository =
+                        (context.applicationContext as? YekunApplication)?.updateRepository
+                    val started = runCatching {
+                        val installIntent = updateRepository?.createInstallIntent(apkFile)
+                            ?: throw IllegalStateException("Güncelleme deposu kullanılamıyor.")
+                        context.startActivity(installIntent)
                     }
-                    context.startActivity(installIntent)
+                    if (started.isFailure) {
+                        // K-25: kurulum ekranı açılamazsa doğrulanmış APK artık bırakılmaz.
+                        updateRepository?.deleteDownloadedApk(apkFile)
+                        scope.launch {
+                            snackbarHostState.currentSnackbarData?.dismiss()
+                            snackbarHostState.showSnackbar(
+                                "Güncelleme kurulum ekranı açılamadı. Lütfen tekrar deneyin."
+                            )
+                        }
+                    }
                 }
                 YekunUiEffect.OpenInstallPermissionSettings -> {
-                    val permissionIntent = Intent(
-                        Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
-                        Uri.parse("package:${context.packageName}")
-                    ).apply {
-                        addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                    val updateRepository =
+                        (context.applicationContext as? YekunApplication)?.updateRepository
+                    runCatching {
+                        val permissionIntent =
+                            updateRepository?.createInstallPermissionIntent() ?: Intent(
+                                Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
+                                Uri.parse("package:${context.packageName}")
+                            ).apply {
+                                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                            }
+                        context.startActivity(permissionIntent)
                     }
-                    context.startActivity(permissionIntent)
                 }
                 YekunUiEffect.HapticConfirm -> {
                     if (viewModel.state.value.settings.hapticsEnabled) {
@@ -437,10 +449,11 @@ private fun YekunAppContent(
                         viewModel.onEvent(YekunUiEvent.SetDriveBusy(false))
                         viewModel.onEvent(YekunUiEvent.DriveDisconnected)
                         if (result.isFailure) {
-                            val errorMessage = result.exceptionOrNull()?.message
-                                ?: "Google hesabı erişim izni kaldırılamadı."
                             scope.launch {
-                                snackbarHostState.showSnackbar("Not: $errorMessage")
+                                snackbarHostState.showSnackbar(
+                                    "Google hesabı erişim izni kaldırılamadı; " +
+                                        "bağlantı bu cihazdan kesildi."
+                                )
                             }
                         }
                     }
@@ -653,7 +666,7 @@ private fun shareFile(
     } catch (e: Exception) {
         Toast.makeText(
             context,
-            "Paylaşım başlatılamadı: ${e.message ?: "bilinmeyen hata"}",
+            "Paylaşım başlatılamadı. Lütfen tekrar deneyin.",
             Toast.LENGTH_LONG
         ).show()
     }
