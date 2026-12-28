@@ -71,7 +71,6 @@ import com.lyldz.yekun.ui.YekunUiState
 import com.lyldz.yekun.ui.components.TwelveMonthChart
 import com.lyldz.yekun.ui.icons.YekunIcons
 import com.lyldz.yekun.ui.theme.YekunTheme
-import java.time.LocalDate
 import kotlin.math.abs
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -364,7 +363,7 @@ private fun ReportSummaryRow(
     val monthLabel = remember(state.selectedMonthKey) {
         PeriodHelper.monthYearLabel(state.selectedMonthKey)
     }
-    val today = remember { LocalDate.now() }
+    val today = state.today
     val elapsedDays = remember(state.selectedMonthKey, today) {
         PeriodHelper.elapsedDaysInMonth(state.selectedMonthKey, today)
     }

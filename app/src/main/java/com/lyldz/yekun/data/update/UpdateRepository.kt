@@ -242,35 +242,8 @@ class UpdateRepository(
         }
     }
 
-    fun createInstallIntent(apkFile: File): Intent {
-        val uri: Uri = FileProvider.getUriForFile(
-            context,
-            "${context.packageName}.fileprovider",
-            apkFile
-        )
-        return Intent(Intent.ACTION_VIEW).apply {
-            setDataAndType(uri, APK_MIME_TYPE)
-            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-        }
-    }
-
     fun canRequestPackageInstalls(): Boolean =
         context.packageManager.canRequestPackageInstalls()
-
-    fun createInstallPermissionIntent(): Intent =
-        Intent(
-            Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
-            Uri.parse("package:${context.packageName}")
-        ).apply {
-            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-        }
-
-    /** Deletes a downloaded APK after it has been handed to the system installer. */
-    fun deleteDownloadedApk(apkFile: File): Boolean {
-        val insideUpdateDir = apkFile.canonicalFile.parentFile == updatesDir.canonicalFile
-        return insideUpdateDir && apkFile.delete()
-    }
 
     /**
      * Removes stale APK/partial files from `filesDir/updates` after a check.

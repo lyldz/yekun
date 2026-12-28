@@ -39,6 +39,7 @@ import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import java.io.File
+import java.time.Clock
 import java.time.LocalDate
 import java.time.LocalDateTime
 import java.time.YearMonth
@@ -46,6 +47,7 @@ import java.time.ZoneId
 
 private data class LocalUiControl(
     val selectedMonthKey: String,
+    val currentDate: LocalDate,
     val inputType: TransactionType = TransactionType.EXPENSE,
     val rawInput: String = "",
     val selectedTagId: Long? = null,
@@ -81,14 +83,20 @@ class YekunViewModel(
     private val repository: YekunRepository,
     private val backupRepository: BackupRepository,
     private val updateRepository: UpdateRepository,
-    private val exchangeRateRepository: ExchangeRateRepository
+    private val exchangeRateRepository: ExchangeRateRepository,
+    private val clock: Clock = Clock.systemDefaultZone()
 ) : ViewModel() {
 
-    private val today: LocalDate = LocalDate.now()
-    private val currentYearMonth: YearMonth = YearMonth.from(today)
-    private val initialMonthKey: String = PeriodHelper.monthKeyOf(currentYearMonth)
+    private val today: LocalDate
+        get() = LocalDate.now(clock)
+    private val currentYearMonth: YearMonth
+        get() = YearMonth.from(today)
+    private val initialMonthKey: String
+        get() = PeriodHelper.monthKeyOf(currentYearMonth)
 
-    private val _control = MutableStateFlow(LocalUiControl(selectedMonthKey = initialMonthKey))
+    private val _control = MutableStateFlow(
+        LocalUiControl(selectedMonthKey = initialMonthKey, currentDate = LocalDate.now(clock))
+    )
     private val _updateSession = MutableStateFlow(UpdateSession())
 
     private val _effects = Channel<YekunUiEffect>(Channel.BUFFERED)
@@ -171,6 +179,11 @@ class YekunViewModel(
 
     fun onEvent(event: YekunUiEvent) {
         when (event) {
+            YekunUiEvent.RefreshCurrentDate -> {
+                val now = LocalDate.now(clock)
+                _control.update { if (it.currentDate == now) it else it.copy(currentDate = now) }
+            }
+
             is YekunUiEvent.DigitPressed ->
                 _control.update { it.copy(rawInput = TurkishCurrencyFormatter.appendDigit(it.rawInput, event.digit)) }
 
@@ -269,8 +282,6 @@ class YekunViewModel(
                 _updateSession.update { it.copy(showReleaseNotesDialog = event.visible) }
 
             YekunUiEvent.RequestExportCsv -> exportCsv()
-            YekunUiEvent.RequestExportJson -> exportJson()
-            is YekunUiEvent.ImportBackupJson -> importJson(event.jsonText)
             YekunUiEvent.ResetAllData -> resetAllData()
             YekunUiEvent.RequestSafBackupSave -> requestSafBackupSave()
             is YekunUiEvent.SafBackupFileSelected ->
@@ -318,6 +329,8 @@ class YekunViewModel(
         driveBackupState: DriveBackupState,
         ctrl: LocalUiControl
     ): YekunUiState {
+        val today = ctrl.currentDate
+        val currentYearMonth = YearMonth.from(today)
         val monthKeys = PeriodHelper.lastTwelveMonthKeys(currentYearMonth)
         val summaries = LedgerCalculator.computeLast12MonthsSummaries(currentYearMonth, transactions)
         val activeSummary = LedgerCalculator.computeMonthSummary(ctrl.selectedMonthKey, transactions)
@@ -364,6 +377,7 @@ class YekunViewModel(
 
         return YekunUiState(
             settings = settings,
+            today = today,
             selectedMonthKey = ctrl.selectedMonthKey,
             activeMonthPillLabel = PeriodHelper.activeMonthPillLabel(ctrl.selectedMonthKey, today),
             lastTwelveMonthKeys = monthKeys,
@@ -476,12 +490,14 @@ class YekunViewModel(
 
     private fun resolveTimestampForMonth(monthKey: String): Long {
         val selected = PeriodHelper.parseYearMonth(monthKey)
+        val today = LocalDate.now(clock)
+        val currentYearMonth = YearMonth.from(today)
         return if (selected == currentYearMonth) {
-            System.currentTimeMillis()
+            clock.millis()
         } else {
-            val nowTime = LocalDateTime.now().toLocalTime()
+            val nowTime = LocalDateTime.now(clock).toLocalTime()
             val clampedDay = today.dayOfMonth.coerceAtMost(selected.lengthOfMonth())
-            selected.atDay(clampedDay).atTime(nowTime).atZone(ZoneId.systemDefault()).toInstant().toEpochMilli()
+            selected.atDay(clampedDay).atTime(nowTime).atZone(clock.zone).toInstant().toEpochMilli()
         }
     }
 
@@ -598,35 +614,13 @@ class YekunViewModel(
         }
     }
 
-    private fun exportJson() {
-        val snapshot = state.value
-        viewModelScope.launch {
-            val json = repository.exportLast12MonthsJson(currentYearMonth)
-            val fileName = "yekun_yedek_${snapshot.selectedMonthKey}.json"
-            _effects.send(YekunUiEffect.ShareJson(fileName = fileName, content = json))
-        }
-    }
-
-    private fun importJson(jsonText: String) {
-        viewModelScope.launch {
-            repository.importBackupJson(jsonText)
-                .onSuccess { count ->
-                    _control.update { it.copy(pulseTick = it.pulseTick + 1) }
-                    _effects.send(YekunUiEffect.HapticConfirm)
-                    _effects.send(YekunUiEffect.ShowMessage("$count kayıt başarıyla içe aktarıldı."))
-                }
-                .onFailure { err ->
-                    _effects.send(YekunUiEffect.ShowMessage("Yedek okunamadı: ${err.message}"))
-                }
-        }
-    }
-
     private fun resetAllData() {
         viewModelScope.launch {
             repository.resetAllData()
             _control.update {
                 LocalUiControl(
                     selectedMonthKey = initialMonthKey,
+                    currentDate = LocalDate.now(clock),
                     pulseTick = it.pulseTick + 1
                 )
             }

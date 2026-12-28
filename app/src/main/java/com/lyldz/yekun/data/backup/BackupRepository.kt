@@ -171,7 +171,12 @@ class BackupRepository(
         val existingTransactions = dao.getAllTransactionsOnce()
         val existingUuids = existingTransactions.map { it.uuid }.toMutableSet()
         val existingFingerprints = existingTransactions.map { tx ->
-            Triple(tx.timestampMillis, tx.amountKurus, tx.tagName.trim().lowercase())
+            TransactionFingerprint(
+                timestampMillis = tx.timestampMillis,
+                amountKurus = tx.amountKurus,
+                tagName = tx.tagName.trim().lowercase(),
+                type = tx.type.uppercase(Locale.ROOT)
+            )
         }.toMutableSet()
 
         var insertedTags = 0
@@ -207,10 +212,11 @@ class BackupRepository(
 
         payload.transactions.forEach { dto ->
             val rawTagName = dto.tagName.trim()
-            val fingerprint = Triple(
-                dto.timestampMillis,
-                dto.amountKurus,
-                rawTagName.lowercase()
+            val fingerprint = TransactionFingerprint(
+                timestampMillis = dto.timestampMillis,
+                amountKurus = dto.amountKurus,
+                tagName = rawTagName.lowercase(),
+                type = dto.type.uppercase(Locale.ROOT)
             )
             if (dto.uuid in existingUuids || fingerprint in existingFingerprints) {
                 skippedTransactions++
@@ -356,11 +362,14 @@ class BackupRepository(
         return runCatching { Instant.parse(iso).toEpochMilli() }.getOrNull()
     }
 
-    suspend fun markDriveConnected() {
-        backupPreferences.setConnected(true)
-    }
-
     suspend fun clearDriveState() {
         backupPreferences.clearDriveState()
     }
+
+    private data class TransactionFingerprint(
+        val timestampMillis: Long,
+        val amountKurus: Long,
+        val tagName: String,
+        val type: String
+    )
 }

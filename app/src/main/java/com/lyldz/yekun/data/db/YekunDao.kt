@@ -13,31 +13,8 @@ interface YekunDao {
     @Query("SELECT * FROM transactions ORDER BY timestamp_millis DESC")
     fun observeAllTransactions(): Flow<List<TransactionEntity>>
 
-    @Query("SELECT * FROM transactions WHERE month_key = :monthKey ORDER BY timestamp_millis DESC")
-    fun observeTransactionsByMonth(monthKey: String): Flow<List<TransactionEntity>>
-
-    @Query(
-        """
-        SELECT
-            month_key,
-            SUM(CASE WHEN type = 'INCOME' THEN amount_kurus ELSE 0 END) AS total_income,
-            SUM(CASE WHEN type = 'EXPENSE' THEN amount_kurus ELSE 0 END) AS total_expense,
-            COUNT(*) AS tx_count
-        FROM transactions
-        WHERE month_key IN (:monthKeys)
-        GROUP BY month_key
-        """
-    )
-    fun observeMonthAggregates(monthKeys: List<String>): Flow<List<MonthAggregateRow>>
-
-    @Query("SELECT * FROM transactions WHERE month_key IN (:monthKeys) ORDER BY timestamp_millis DESC")
-    suspend fun getTransactionsForMonths(monthKeys: List<String>): List<TransactionEntity>
-
     @Query("SELECT * FROM transactions ORDER BY timestamp_millis DESC")
     suspend fun getAllTransactionsOnce(): List<TransactionEntity>
-
-    @Query("SELECT uuid FROM transactions")
-    suspend fun getAllUuids(): List<String>
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insertTransaction(entity: TransactionEntity): Long

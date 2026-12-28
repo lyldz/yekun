@@ -74,10 +74,4 @@ class UpdatePreferences(private val context: Context) {
             prefs[Keys.DISMISSED_VERSION_CODE] = versionCode
         }
     }
-
-    suspend fun clearDismissedVersion() {
-        context.updateDataStore.edit { prefs ->
-            prefs.remove(Keys.DISMISSED_VERSION_CODE)
-        }
-    }
 }

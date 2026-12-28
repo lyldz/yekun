@@ -80,6 +80,7 @@ class GoogleDriveBackupClient(
             .addQueryParameter("spaces", "appDataFolder")
             .addQueryParameter("q", "name='$DRIVE_BACKUP_FILE_NAME' and trashed=false")
             .addQueryParameter("fields", "files(id,name,modifiedTime,size)")
+            .addQueryParameter("orderBy", "modifiedTime desc")
             .addQueryParameter("pageSize", "5")
             .build()
         val request = Request.Builder()
