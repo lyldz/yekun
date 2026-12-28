@@ -17,8 +17,11 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
@@ -46,9 +49,11 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.style.TextAlign
@@ -64,6 +69,24 @@ import com.lyldz.yekun.ui.theme.YekunTheme
 import java.math.BigDecimal
 
 private enum class CurrencySide { FROM, TO }
+
+/**
+ * P-10: VM hata metni beklenmedik bir teknik/İngilizce istisna taşırsa
+ * kullanıcıya sade Türkçe mesaj gösterilir.
+ */
+private val TechnicalErrorPattern = Regex(
+    "(?i)(exception|unable to resolve|failed to|timeout|timed out|socket|ssl|" +
+        "unknownhost|connectexception|serialization|eof|broken pipe|unexpected end|http\\s*\\d{3})"
+)
+
+private fun friendlyRateError(message: String?): String {
+    val raw = message?.trim().orEmpty()
+    return if (raw.isEmpty() || TechnicalErrorPattern.containsMatchIn(raw)) {
+        "Kurlar yüklenemedi. İnternet bağlantınızı kontrol edip tekrar deneyin."
+    } else {
+        raw
+    }
+}
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -147,6 +170,7 @@ private fun ConverterHeader(onDismiss: () -> Unit) {
             color = YekunTheme.colors.keyContent,
             fontWeight = FontWeight.Bold,
             maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
             modifier = Modifier.weight(1f)
         )
         CircleIconButton(
@@ -166,27 +190,35 @@ private fun CircleIconButton(
     iconModifier: Modifier = Modifier
 ) {
     val colors = YekunTheme.colors
+    // U-08: 40 dp görsel daire korunur, tıklama hedefi 48 dp.
     Box(
         modifier = modifier
-            .size(40.dp)
+            .size(48.dp)
             .clip(CircleShape)
-            .background(colors.chipUnselectedBg)
-            .then(
-                if (colors.isOled) {
-                    Modifier.border(1.dp, colors.subtleBorder, CircleShape)
-                } else {
-                    Modifier
-                }
-            )
             .clickable(role = Role.Button, onClick = onClick),
         contentAlignment = Alignment.Center
     ) {
-        Icon(
-            imageVector = icon,
-            contentDescription = contentDescription,
-            tint = colors.keyContent,
-            modifier = iconModifier.size(20.dp)
-        )
+        Box(
+            modifier = Modifier
+                .size(40.dp)
+                .clip(CircleShape)
+                .background(colors.chipUnselectedBg)
+                .then(
+                    if (colors.isOled) {
+                        Modifier.border(1.dp, colors.subtleBorder, CircleShape)
+                    } else {
+                        Modifier
+                    }
+                ),
+            contentAlignment = Alignment.Center
+        ) {
+            Icon(
+                imageVector = icon,
+                contentDescription = contentDescription,
+                tint = colors.keyContent,
+                modifier = iconModifier.size(20.dp)
+            )
+        }
     }
 }
 
@@ -199,6 +231,7 @@ private fun AmountField(
     var value by remember {
         mutableStateOf(TextFieldValue(amountInput, TextRange(amountInput.length)))
     }
+    val focusManager = LocalFocusManager.current
     OutlinedTextField(
         value = value,
         onValueChange = { next ->
@@ -209,7 +242,11 @@ private fun AmountField(
         },
         label = { Text("Tutar") },
         singleLine = true,
-        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+        keyboardOptions = KeyboardOptions(
+            keyboardType = KeyboardType.Decimal,
+            imeAction = ImeAction.Done
+        ),
+        keyboardActions = KeyboardActions(onDone = { focusManager.clearFocus() }),
         modifier = Modifier.fillMaxWidth()
     )
 }
@@ -301,6 +338,7 @@ private fun ResultCard(
         CurrencyConverter.convert(it, state.fromCode, state.toCode, state.rates)
     }
     val hasRates = state.rates.isNotEmpty()
+    val rateError = state.errorMessage
 
     Column(
         modifier = Modifier
@@ -322,7 +360,7 @@ private fun ResultCard(
                 modifier = Modifier.weight(1f)
             )
             if (state.isRefreshing) {
-                Box(modifier = Modifier.size(40.dp), contentAlignment = Alignment.Center) {
+                Box(modifier = Modifier.size(48.dp), contentAlignment = Alignment.Center) {
                     CircularProgressIndicator(
                         modifier = Modifier.size(20.dp),
                         strokeWidth = 2.dp
@@ -338,11 +376,22 @@ private fun ResultCard(
         }
 
         if (!hasRates) {
-            Text(
-                text = state.errorMessage ?: "Kurlar yükleniyor…",
-                style = MaterialTheme.typography.bodyMedium,
-                color = if (state.errorMessage != null) colors.expenseColor else colors.mutedText
-            )
+            if (rateError != null) {
+                Text(
+                    text = friendlyRateError(rateError),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.error
+                )
+                TextButton(onClick = onRefresh) {
+                    Text("Tekrar dene", fontWeight = FontWeight.SemiBold)
+                }
+            } else {
+                Text(
+                    text = "Kurlar yükleniyor…",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = colors.mutedText
+                )
+            }
             return@Column
         }
 
@@ -372,11 +421,17 @@ private fun ResultCard(
             )
         }
 
-        if (state.errorMessage != null) {
+        if (rateError != null) {
+            // P-06: VM bağlantı (IOException) hatasını "Çevrimdışı…" olarak
+            // ayırır; HTTP/parse hatasında genel mesaj gösterilir.
             Text(
-                text = "Çevrimdışı: son bilinen kurlar",
+                text = if (rateError.startsWith("Çevrimdışı")) {
+                    rateError
+                } else {
+                    "Kurlar güncellenemedi; son bilinen kurlar gösteriliyor."
+                },
                 style = MaterialTheme.typography.labelLarge,
-                color = colors.glowWarning
+                color = colors.warningText
             )
         }
         Text(
@@ -453,7 +508,11 @@ private fun CurrencyPickerDialog(
         onDismissRequest = onDismiss,
         title = { Text(title) },
         text = {
-            LazyColumn(modifier = Modifier.heightIn(max = 420.dp)) {
+            LazyColumn(
+                modifier = Modifier
+                    .heightIn(max = 420.dp)
+                    .selectableGroup()
+            ) {
                 items(items = SupportedCurrencies.all, key = { it.code }) { currency ->
                     // Kurlar henüz yoksa hangisinin eksik olduğu bilinmez; hepsi seçilebilir.
                     val available = rates.isEmpty() || currency.code in rates
@@ -466,9 +525,13 @@ private fun CurrencyPickerDialog(
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .clickable(enabled = available, role = Role.Button) {
-                                onSelect(currency.code)
-                            }
+                            .heightIn(min = 48.dp)
+                            .selectable(
+                                selected = selected,
+                                enabled = available,
+                                role = Role.RadioButton,
+                                onClick = { onSelect(currency.code) }
+                            )
                             .padding(vertical = 12.dp),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(12.dp)

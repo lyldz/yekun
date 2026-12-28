@@ -3,6 +3,7 @@ package com.lyldz.yekun.ui
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -20,6 +21,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -37,10 +39,30 @@ internal fun formatLatestVersion(name: String?): String? =
 internal fun updateProgressPercent(progress: Float): Int =
     (progress.coerceIn(0f, 1f) * 100f).roundToInt()
 
-/** Şerit yalnızca yeni sürüm mevcutken veya indirme hatasında görünür. */
+/** Şerit yeni sürüm mevcutken, indirme hatasında veya kuruluma hazırken görünür. */
 internal fun shouldShowUpdateBanner(state: UpdateUiState): Boolean =
     state.showBanner &&
-        (state.phase == UpdatePhase.AVAILABLE || state.phase == UpdatePhase.ERROR)
+        (state.phase == UpdatePhase.AVAILABLE ||
+            state.phase == UpdatePhase.ERROR ||
+            state.phase == UpdatePhase.READY_TO_INSTALL)
+
+/**
+ * P-10: VM/repo'dan gelebilecek ham İngilizce/teknik istisna metinlerini
+ * kullanıcıya sade Türkçe mesaja çevirir; anlaşılır Türkçe mesajlar korunur.
+ */
+private val TechnicalUpdateErrorPattern = Regex(
+    "(?i)(exception|unable to resolve|failed to|timeout|timed out|socket|ssl|" +
+        "unknownhost|connectexception|serialization|eof|broken pipe|unexpected end|http\\s*\\d{3})"
+)
+
+internal fun friendlyUpdateError(message: String?): String {
+    val raw = message?.trim().orEmpty()
+    return if (raw.isEmpty() || TechnicalUpdateErrorPattern.containsMatchIn(raw)) {
+        "Güncelleme işlemi tamamlanamadı. İnternet bağlantınızı kontrol edip tekrar deneyin."
+    } else {
+        raw
+    }
+}
 
 /**
  * Ana ekranın üst kartı ile tuş takımı arasında yer alan, modal olmayan
@@ -58,15 +80,102 @@ fun UpdateBanner(
     val colors = YekunTheme.colors
     val shape = RoundedCornerShape(14.dp)
     val latest = formatLatestVersion(state.latestVersionName) ?: return
+    val fontScale = LocalDensity.current.fontScale
 
-    Row(
+    // U-20: 320/360 dp ve büyük yazı tipinde bilgi sütunu iki `TextButton` ile ezilmez;
+    // butonlar ikinci satıra iner, bilgi tam genişlik alır.
+    BoxWithConstraints(
         modifier = modifier
             .fillMaxWidth()
             .padding(horizontal = 12.dp, vertical = 6.dp)
+    ) {
+        val stacked = maxWidth < 350.dp || fontScale > 1.15f
+        val containerModifier = Modifier
+            .fillMaxWidth()
             .clip(shape)
             .background(colors.elevatedCard)
             .border(1.dp, colors.subtleBorder, shape)
-            .padding(start = 12.dp, end = 4.dp, top = 6.dp, bottom = 6.dp),
+        if (stacked) {
+            Column(
+                modifier = containerModifier.padding(
+                    start = 12.dp,
+                    end = 12.dp,
+                    top = 8.dp,
+                    bottom = 4.dp
+                ),
+                verticalArrangement = Arrangement.spacedBy(2.dp)
+            ) {
+                UpdateBannerInfo(
+                    state = state,
+                    latest = latest,
+                    modifier = Modifier.fillMaxWidth()
+                )
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.End
+                ) {
+                    TextButton(onClick = onDetails) {
+                        Text(
+                            text = if (state.phase == UpdatePhase.READY_TO_INSTALL) "Kur" else "Ayrıntılar",
+                            fontWeight = FontWeight.SemiBold
+                        )
+                    }
+                    TextButton(onClick = onDismiss) {
+                        Text(text = "Daha sonra", fontWeight = FontWeight.SemiBold)
+                    }
+                }
+            }
+        } else {
+            Row(
+                modifier = containerModifier.padding(
+                    start = 12.dp,
+                    end = 4.dp,
+                    top = 6.dp,
+                    bottom = 6.dp
+                ),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                UpdateBannerInfo(
+                    state = state,
+                    latest = latest,
+                    modifier = Modifier.weight(1f)
+                )
+                TextButton(onClick = onDetails) {
+                    Text(
+                        text = if (state.phase == UpdatePhase.READY_TO_INSTALL) "Kur" else "Ayrıntılar",
+                        fontWeight = FontWeight.SemiBold
+                    )
+                }
+                TextButton(onClick = onDismiss) {
+                    Text(text = "Daha sonra", fontWeight = FontWeight.SemiBold)
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun UpdateBannerInfo(
+    state: UpdateUiState,
+    latest: String,
+    modifier: Modifier = Modifier
+) {
+    val colors = YekunTheme.colors
+    val isError = state.phase == UpdatePhase.ERROR
+    val isReady = state.phase == UpdatePhase.READY_TO_INSTALL
+    val title = when {
+        isError -> "Güncelleme tamamlanamadı: $latest"
+        isReady -> "Güncelleme kuruluma hazır: $latest"
+        else -> "Yeni sürüm mevcut: $latest"
+    }
+    val subtitle = when {
+        isError -> friendlyUpdateError(state.errorMessage)
+        isReady -> "Kurulumu başlatmak için Kur'a dokunun"
+        else -> "Sizde ${formatCurrentVersion()}"
+    }
+    Row(
+        modifier = modifier,
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(8.dp)
     ) {
@@ -81,26 +190,20 @@ fun UpdateBanner(
             verticalArrangement = Arrangement.spacedBy(2.dp)
         ) {
             Text(
-                text = "Yeni sürüm mevcut: $latest",
+                text = title,
                 style = MaterialTheme.typography.titleSmall,
                 fontWeight = FontWeight.SemiBold,
                 color = colors.keyContent,
-                maxLines = 1,
+                maxLines = 2,
                 overflow = TextOverflow.Ellipsis
             )
             Text(
-                text = "Sizde ${formatCurrentVersion()}",
+                text = subtitle,
                 style = MaterialTheme.typography.bodySmall,
                 color = colors.mutedText,
-                maxLines = 1,
+                maxLines = 2,
                 overflow = TextOverflow.Ellipsis
             )
-        }
-        TextButton(onClick = onDetails) {
-            Text(text = "Ayrıntılar", fontWeight = FontWeight.SemiBold)
-        }
-        TextButton(onClick = onDismiss) {
-            Text(text = "Daha sonra", fontWeight = FontWeight.SemiBold)
         }
     }
 }
@@ -174,7 +277,8 @@ fun UpdateReleaseNotesDialog(
                 }
                 state.errorMessage?.takeIf { state.phase == UpdatePhase.ERROR }?.let { message ->
                     Text(
-                        text = message,
+                        // P-10: ham teknik hata metni kullanıcıya sade Türkçe gösterilir.
+                        text = friendlyUpdateError(message),
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.error
                     )

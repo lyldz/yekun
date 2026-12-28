@@ -2,14 +2,15 @@ package com.lyldz.yekun.ui
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
@@ -57,7 +58,8 @@ fun UpdatesSettingsSection(
             style = MaterialTheme.typography.titleMedium,
             color = colors.keyContent,
             fontWeight = FontWeight.Bold,
-            maxLines = 1
+            maxLines = 2,
+            overflow = TextOverflow.Ellipsis
         )
 
         Column(
@@ -80,7 +82,8 @@ fun UpdatesSettingsSection(
                     style = MaterialTheme.typography.titleSmall,
                     fontWeight = FontWeight.SemiBold,
                     color = colors.keyContent,
-                    maxLines = 1
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
                 )
             }
 
@@ -135,50 +138,75 @@ fun UpdatesSettingsSection(
                 )
             }
 
+            val hasDownloadAction = update.isDownloading ||
+                update.phase == UpdatePhase.AVAILABLE ||
+                (update.phase == UpdatePhase.ERROR && update.latestVersionName != null)
+            val checkLabel = when {
+                update.isChecking -> "Denetleniyor..."
+                hasDownloadAction -> "Denetle"
+                else -> "Güncellemeleri Denetle"
+            }
+
+            // U-21: indirilebilir sürüm varken "İndir ve Kur" birincil (dolgulu),
+            // "Denetle" ikincil (çerçeveli) olur; aksi halde denetleme birincildir.
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(10.dp)
             ) {
-                Button(
-                    onClick = onCheckUpdates,
-                    enabled = !busy,
-                    shape = RoundedCornerShape(14.dp),
-                    modifier = Modifier.weight(1f)
-                ) {
-                    Text(
-                        text = if (update.isChecking) "Denetleniyor..." else "Güncellemeleri Denetle",
-                        fontWeight = FontWeight.SemiBold,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                }
-                if (update.isDownloading) {
+                if (hasDownloadAction) {
                     OutlinedButton(
-                        onClick = onCancelDownload,
-                        shape = RoundedCornerShape(14.dp),
-                        modifier = Modifier.weight(1f)
-                    ) {
-                        Text(
-                            text = "İptal",
-                            fontWeight = FontWeight.SemiBold,
-                            maxLines = 1
-                        )
-                    }
-                } else if (update.phase == UpdatePhase.AVAILABLE ||
-                    (update.phase == UpdatePhase.ERROR && update.latestVersionName != null)
-                ) {
-                    OutlinedButton(
-                        onClick = onDownloadAndInstall,
+                        onClick = onCheckUpdates,
                         enabled = !busy,
                         shape = RoundedCornerShape(14.dp),
                         modifier = Modifier.weight(1f)
                     ) {
                         Text(
-                            text = if (update.phase == UpdatePhase.ERROR) {
-                                "Yeniden Dene"
-                            } else {
-                                "İndir ve Kur"
-                            },
+                            text = checkLabel,
+                            fontWeight = FontWeight.SemiBold,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                    if (update.isDownloading) {
+                        OutlinedButton(
+                            onClick = onCancelDownload,
+                            shape = RoundedCornerShape(14.dp),
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            Text(
+                                text = "İptal",
+                                fontWeight = FontWeight.SemiBold,
+                                maxLines = 1
+                            )
+                        }
+                    } else {
+                        Button(
+                            onClick = onDownloadAndInstall,
+                            enabled = !busy,
+                            shape = RoundedCornerShape(14.dp),
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            Text(
+                                text = if (update.phase == UpdatePhase.ERROR) {
+                                    "Yeniden Dene"
+                                } else {
+                                    "İndir ve Kur"
+                                },
+                                fontWeight = FontWeight.SemiBold,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                    }
+                } else {
+                    Button(
+                        onClick = onCheckUpdates,
+                        enabled = !busy,
+                        shape = RoundedCornerShape(14.dp),
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        Text(
+                            text = checkLabel,
                             fontWeight = FontWeight.SemiBold,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
@@ -212,15 +240,22 @@ fun UpdatesSettingsSection(
                     text = "Son kontrol: ${formatUpdateTimestamp(update.lastCheckedAtMillis)}",
                     style = MaterialTheme.typography.bodySmall,
                     color = colors.mutedText,
-                    maxLines = 1
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
                 )
             }
 
+            // U-09: satırın tamamı tek odak (toggleable); içteki Switch ikinci odak üretmez.
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
+                    .heightIn(min = 48.dp)
                     .clip(RoundedCornerShape(14.dp))
-                    .clickable(role = Role.Switch) { onSetAutoCheck(!update.autoCheckEnabled) }
+                    .toggleable(
+                        value = update.autoCheckEnabled,
+                        role = Role.Switch,
+                        onValueChange = onSetAutoCheck
+                    )
                     .padding(vertical = 4.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(12.dp)
@@ -234,7 +269,8 @@ fun UpdatesSettingsSection(
                         style = MaterialTheme.typography.titleSmall,
                         fontWeight = FontWeight.SemiBold,
                         color = colors.keyContent,
-                        maxLines = 1
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis
                     )
                     Text(
                         text = "Açılışta GitHub Releases'ten sessizce sürüm kontrolü yapar",
@@ -246,7 +282,7 @@ fun UpdatesSettingsSection(
                 }
                 Switch(
                     checked = update.autoCheckEnabled,
-                    onCheckedChange = onSetAutoCheck,
+                    onCheckedChange = null,
                     colors = SwitchDefaults.colors(
                         checkedThumbColor = colors.chipSelectedFg,
                         checkedTrackColor = colors.chipSelectedBg,
@@ -268,7 +304,7 @@ private fun updateStatusLine(update: UpdateUiState) {
         UpdatePhase.VERIFYING -> "İndirme doğrulanıyor..." to colors.mutedText
         UpdatePhase.READY_TO_INSTALL -> "Kuruluma hazır" to colors.incomeColor
         UpdatePhase.ERROR -> Pair(
-            update.errorMessage ?: "Denetlenemedi. İnternet bağlantınızı kontrol edin.",
+            friendlyUpdateError(update.errorMessage),
             MaterialTheme.colorScheme.error
         )
         UpdatePhase.IDLE -> if (update.latestVersionName == null && update.lastCheckedAtMillis > 0L) {

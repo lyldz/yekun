@@ -143,8 +143,10 @@ fun RestoreConfirmationDialog(
                     val isReplace = selectedMode == BackupRestoreMode.REPLACE_ALL
                     Text(
                         text = if (isReplace) {
+                            // P-08: REPLACE_ALL yedekteki para birimi/tema/parıltı ayarını da uygular.
                             "Mevcut tüm işlemler ve özel etiketler silinip " +
-                                "yedekteki kayıtlar yüklenecek. Bu işlem geri alınamaz."
+                                "yedekteki kayıtlar yüklenecek. Yedekteki para birimi, tema ve " +
+                                "parıltı ayarı da uygulanacak. Bu işlem geri alınamaz."
                         } else {
                             "Mevcut kayıtlarınız korunacak; yalnızca sizde " +
                                 "bulunmayan eksik kayıtlar eklenecek."

@@ -215,6 +215,10 @@ class UpdateRepositoryTest {
         val keep = File(updatesDir, "yekun-v100.03-release.apk").apply { writeText("current") }
         val stale = File(updatesDir, "yekun-v100.02-release.apk").apply { writeText("old") }
         val partial = File(updatesDir, "yekun-v100.03-release.apk.part").apply { writeText("part") }
+        val uniquePartial = File(
+            updatesDir,
+            "yekun-v100.03-release.apk.part-12345678-1234-1234-1234-123456789abc"
+        ).apply { writeText("part2") }
         val repo = repositoryWithApi { request ->
             jsonResponse(request, releaseJson(tag = "v100.03"))
         }
@@ -225,6 +229,7 @@ class UpdateRepositoryTest {
         assertTrue(keep.exists())
         assertFalse(stale.exists())
         assertFalse(partial.exists())
+        assertFalse(uniquePartial.exists())
     }
 
     @Test
@@ -346,11 +351,22 @@ class UpdateRepositoryTest {
                         .build()
 
                     url.encodedPath.endsWith("/releases/latest") -> {
-                        val finalRequest = request.newBuilder()
-                            .url("https://github.com/lyldz/yekun/releases/tag/$latestTag")
-                            .build()
                         Response.Builder()
-                            .request(finalRequest)
+                            .request(request)
+                            .protocol(Protocol.HTTP_1_1)
+                            .code(302)
+                            .message("Found")
+                            .header(
+                                "Location",
+                                "https://github.com/lyldz/yekun/releases/tag/$latestTag"
+                            )
+                            .body("".toResponseBody(HTML))
+                            .build()
+                    }
+
+                    url.encodedPath.endsWith("/releases/tag/$latestTag") -> {
+                        Response.Builder()
+                            .request(request)
                             .protocol(Protocol.HTTP_1_1)
                             .code(webLatestStatus)
                             .message(if (webLatestStatus == 200) "OK" else "Error")
@@ -419,12 +435,7 @@ class UpdateRepositoryTest {
         apkStatusCode: Int = 200,
         apkRequests: AtomicInteger = AtomicInteger(0)
     ): UpdateRepository {
-        val shaHex = shaOverride ?: run {
-            val temp = File(updatesDir, ".unused-temp").apply { writeBytes(apkBytes) }
-            val hash = sha256Hex(temp)
-            temp.delete()
-            hash
-        }
+        val shaHex = shaOverride ?: sha256Hex(apkBytes)
         val client = OkHttpClient.Builder()
             .addInterceptor { chain ->
                 val request = chain.request()
@@ -465,7 +476,8 @@ class UpdateRepositoryTest {
             apiClient = client,
             downloadClient = client,
             currentVersionName = "100.02",
-            updatesDir = updatesDir
+            updatesDir = updatesDir,
+            apkVerifier = { Result.success(Unit) }
         )
     }
 
@@ -474,6 +486,7 @@ class UpdateRepositoryTest {
 
     private fun releaseWith(apkBytes: ByteArray, shaHex: String): LatestRelease {
         val apkName = "yekun-v100.03-release.apk"
+        val downloadBase = "https://github.com/lyldz/yekun/releases/download/v100.03"
         return LatestRelease(
             tagName = "v100.03",
             version = AppVersion.parse("100.03")!!,
@@ -482,25 +495,19 @@ class UpdateRepositoryTest {
             assets = listOf(
                 ReleaseAsset(
                     name = apkName,
-                    downloadUrl = "https://example.com/$apkName",
+                    downloadUrl = "$downloadBase/$apkName",
                     sizeBytes = apkBytes.size.toLong()
                 ),
                 ReleaseAsset(
                     name = "$apkName.sha256",
-                    downloadUrl = "https://example.com/$apkName.sha256",
+                    downloadUrl = "$downloadBase/$apkName.sha256",
                     sizeBytes = 80L
                 )
             )
         )
     }
 
-    private fun shaHexFor(bytes: ByteArray): String {
-        val temp = File.createTempFile("yekun-sha-test", ".bin", updatesDir)
-        temp.writeBytes(bytes)
-        val hash = sha256Hex(temp)
-        temp.delete()
-        return hash
-    }
+    private fun shaHexFor(bytes: ByteArray): String = sha256Hex(bytes)
 
     private fun jsonResponse(request: Request, body: String): Response =
         Response.Builder()

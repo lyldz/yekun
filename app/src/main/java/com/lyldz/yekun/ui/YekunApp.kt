@@ -12,8 +12,8 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.IntentSenderRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.core.Spring
-import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInHorizontally
@@ -73,6 +73,7 @@ import com.lyldz.yekun.ui.screens.MainCalculatorScreen
 import com.lyldz.yekun.ui.screens.ReportBottomSheet
 import com.lyldz.yekun.ui.screens.SettingsScreen
 import com.lyldz.yekun.ui.theme.YekunAppTheme
+import com.lyldz.yekun.ui.theme.YekunMotion
 import com.lyldz.yekun.ui.theme.YekunTheme
 import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.Dispatchers
@@ -82,9 +83,18 @@ import java.io.ByteArrayOutputStream
 import java.io.File
 import java.io.InputStream
 
-private val SheetSlideSpring = spring<IntOffset>(
-    dampingRatio = Spring.DampingRatioNoBouncy,
-    stiffness = Spring.StiffnessMediumLow
+// Deterministic layer transitions (U-07): the old critically-damped
+// spring(NoBouncy, 400) took 443–510 ms over full-screen distances; a 240 ms
+// tween lands inside the ≤280–300 ms page-transition budget at every screen size.
+private val SheetSlideSpec = tween<IntOffset>(
+    durationMillis = YekunMotion.SheetSlideMs,
+    easing = FastOutSlowInEasing
+)
+private val SheetFadeInSpec = tween<Float>(
+    durationMillis = YekunMotion.SheetFadeInMs
+)
+private val SheetFadeOutSpec = tween<Float>(
+    durationMillis = YekunMotion.SheetFadeOutMs
 )
 
 @Composable
@@ -383,8 +393,10 @@ private fun YekunAppContent(
 
         AnimatedVisibility(
             visible = state.showHistorySheet,
-            enter = slideInVertically(animationSpec = SheetSlideSpring) { -it } + fadeIn(),
-            exit = slideOutVertically(animationSpec = SheetSlideSpring) { -it } + fadeOut()
+            enter = slideInVertically(animationSpec = SheetSlideSpec) { -it } +
+                fadeIn(animationSpec = SheetFadeInSpec),
+            exit = slideOutVertically(animationSpec = SheetSlideSpec) { -it } +
+                fadeOut(animationSpec = SheetFadeOutSpec)
         ) {
             HistorySheet(
                 state = state,
@@ -396,8 +408,10 @@ private fun YekunAppContent(
 
         AnimatedVisibility(
             visible = state.showSettingsScreen,
-            enter = slideInHorizontally(animationSpec = SheetSlideSpring) { it } + fadeIn(),
-            exit = slideOutHorizontally(animationSpec = SheetSlideSpring) { it } + fadeOut()
+            enter = slideInHorizontally(animationSpec = SheetSlideSpec) { it } +
+                fadeIn(animationSpec = SheetFadeInSpec),
+            exit = slideOutHorizontally(animationSpec = SheetSlideSpec) { it } +
+                fadeOut(animationSpec = SheetFadeOutSpec)
         ) {
             SettingsScreen(
                 state = state,

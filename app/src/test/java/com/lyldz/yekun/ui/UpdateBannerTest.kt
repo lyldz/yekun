@@ -9,13 +9,13 @@ import org.junit.Test
 class UpdateBannerTest {
 
     @Test
-    fun shouldShowUpdateBanner_onlyForAvailableOrErrorWithBannerFlag() {
+    fun shouldShowUpdateBanner_forAvailableErrorAndReadyWithBannerFlag() {
         val available = UpdateUiState(phase = UpdatePhase.AVAILABLE, showBanner = true)
         assertTrue(shouldShowUpdateBanner(available))
         assertTrue(shouldShowUpdateBanner(available.copy(phase = UpdatePhase.ERROR)))
+        assertTrue(shouldShowUpdateBanner(available.copy(phase = UpdatePhase.READY_TO_INSTALL)))
         assertFalse(shouldShowUpdateBanner(available.copy(showBanner = false)))
         assertFalse(shouldShowUpdateBanner(available.copy(phase = UpdatePhase.DOWNLOADING)))
-        assertFalse(shouldShowUpdateBanner(available.copy(phase = UpdatePhase.READY_TO_INSTALL)))
         assertFalse(shouldShowUpdateBanner(available.copy(phase = UpdatePhase.IDLE)))
     }
 

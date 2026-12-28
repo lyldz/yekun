@@ -33,6 +33,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.lyldz.yekun.domain.BalanceStatus
 import com.lyldz.yekun.domain.TurkishCurrencyFormatter
+import com.lyldz.yekun.ui.theme.YekunMotion
 import com.lyldz.yekun.ui.theme.YekunTheme
 
 @Composable
@@ -53,19 +54,19 @@ fun GlowingBalanceText(
 
     val animatedAccent by animateColorAsState(
         targetValue = targetAccent,
-        animationSpec = tween(durationMillis = 360),
+        animationSpec = tween(durationMillis = YekunMotion.BalanceColorMs),
         label = "balanceAccentColor"
     )
 
     val pulseScale = remember { Animatable(1f) }
     LaunchedEffect(pulseTick) {
         if (pulseTick > 0) {
-            pulseScale.snapTo(1.06f)
+            pulseScale.snapTo(YekunMotion.BalancePulseScale)
             pulseScale.animateTo(
                 targetValue = 1f,
                 animationSpec = spring(
-                    dampingRatio = Spring.DampingRatioMediumBouncy,
-                    stiffness = Spring.StiffnessMediumLow
+                    dampingRatio = Spring.DampingRatioNoBouncy,
+                    stiffness = Spring.StiffnessMedium
                 )
             )
         }
@@ -74,7 +75,10 @@ fun GlowingBalanceText(
     val formattedText = remember(balanceKurus, currencySymbol) {
         TurkishCurrencyFormatter.formatKurus(balanceKurus, currencySymbol)
     }
-    val useOledGlow = glowEnabled && colors.isDark
+    // The glow is an OLED identity effect: only OLED dark surfaces are pure black
+    // enough for the radial aura + gradient text to read as intended (U-06/U-23).
+    // Dynamic dark uses `animatedAccent` as plain text instead.
+    val useOledGlow = glowEnabled && colors.isOled
     val textColor = when {
         useOledGlow -> Color.White
         colors.isDark -> animatedAccent
@@ -85,6 +89,7 @@ fun GlowingBalanceText(
 
     val textMeasurer = rememberTextMeasurer()
     val density = LocalDensity.current
+    val fontScale = density.fontScale
 
     BoxWithConstraints(
         modifier = modifier
@@ -94,14 +99,14 @@ fun GlowingBalanceText(
     ) {
         val availableWidthPx = with(density) { (maxWidth - 16.dp).toPx() }.coerceAtLeast(1f)
 
-        val fittedFontSize = remember(formattedText, availableWidthPx) {
+        val fittedFontSize = remember(formattedText, availableWidthPx, fontScale) {
             val maxSp = 54f
             val minSp = 22f
             var currentSp = maxSp
             while (currentSp > minSp) {
                 val style = TextStyle(
                     fontFamily = FontFamily.SansSerif,
-                    fontWeight = FontWeight.ExtraBold,
+                    fontWeight = FontWeight.Bold,
                     fontSize = currentSp.sp,
                     letterSpacing = (-1.4).sp,
                     fontFeatureSettings = "tnum"
@@ -176,7 +181,7 @@ fun GlowingBalanceText(
 
             val baseStyle = TextStyle(
                 fontFamily = FontFamily.SansSerif,
-                fontWeight = FontWeight.ExtraBold,
+                fontWeight = FontWeight.Bold,
                 fontSize = fittedFontSize,
                 letterSpacing = (-1.4).sp,
                 fontFeatureSettings = "tnum",
@@ -185,7 +190,7 @@ fun GlowingBalanceText(
                     Shadow(
                         color = animatedAccent.copy(alpha = 0.72f),
                         offset = Offset.Zero,
-                        blurRadius = 26f
+                        blurRadius = 16f
                     )
                 } else {
                     Shadow.None

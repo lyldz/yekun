@@ -9,10 +9,13 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -28,6 +31,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.lyldz.yekun.domain.Tag
@@ -46,7 +50,7 @@ fun TagChipRow(
     val haptic = LocalHapticFeedback.current
 
     LazyRow(
-        modifier = modifier,
+        modifier = modifier.selectableGroup(),
         contentPadding = PaddingValues(horizontal = 16.dp),
         horizontalArrangement = Arrangement.spacedBy(8.dp),
         verticalAlignment = Alignment.CenterVertically
@@ -63,52 +67,63 @@ fun TagChipRow(
             )
             val dotColor = Color(tag.colorHex)
 
-            Row(
+            // U-08/U-09: 38 dp görsel çip korunur, 48 dp hedef + seçili durum semantiği.
+            Box(
                 modifier = Modifier
-                    .height(38.dp)
-                    .clip(RoundedCornerShape(19.dp))
-                    .background(bg)
-                    .then(
-                        if (!isSelected && colors.isOled) {
-                            Modifier.border(1.dp, colors.subtleBorder, RoundedCornerShape(19.dp))
-                        } else {
-                            Modifier
+                    .heightIn(min = 48.dp)
+                    .clip(RoundedCornerShape(50))
+                    .selectable(
+                        selected = isSelected,
+                        role = Role.RadioButton,
+                        onClick = {
+                            if (hapticsEnabled) {
+                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            }
+                            onTagSelected(tag.id)
                         }
-                    )
-                    .clickable {
-                        if (hapticsEnabled) {
-                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                        }
-                        onTagSelected(tag.id)
-                    }
-                    .padding(horizontal = 14.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(7.dp)
+                    ),
+                contentAlignment = Alignment.Center
             ) {
-                Box(
+                Row(
                     modifier = Modifier
-                        .size(8.dp)
-                        .clip(CircleShape)
-                        .background(if (isSelected) fg else dotColor)
-                )
-                Text(
-                    text = tag.name,
-                    color = fg,
-                    style = MaterialTheme.typography.labelLarge,
-                    fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
-                    maxLines = 1
-                )
+                        .height(38.dp)
+                        .clip(RoundedCornerShape(19.dp))
+                        .background(bg)
+                        .then(
+                            if (!isSelected && colors.isOled) {
+                                Modifier.border(1.dp, colors.subtleBorder, RoundedCornerShape(19.dp))
+                            } else {
+                                Modifier
+                            }
+                        )
+                        .padding(horizontal = 14.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(7.dp)
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(8.dp)
+                            .clip(CircleShape)
+                            .background(if (isSelected) fg else dotColor)
+                    )
+                    Text(
+                        text = tag.name,
+                        color = fg,
+                        style = MaterialTheme.typography.labelLarge,
+                        fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
+                        maxLines = 1
+                    )
+                }
             }
         }
 
         item(key = "__add_tag__") {
+            // U-08: 38 dp görsel daire korunur, 48 dp tıklama hedefi.
             Box(
                 modifier = Modifier
-                    .size(38.dp)
+                    .size(48.dp)
                     .clip(CircleShape)
-                    .background(colors.chipUnselectedBg)
-                    .border(1.dp, colors.subtleBorder, CircleShape)
-                    .clickable {
+                    .clickable(role = Role.Button) {
                         if (hapticsEnabled) {
                             haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                         }
@@ -116,12 +131,21 @@ fun TagChipRow(
                     },
                 contentAlignment = Alignment.Center
             ) {
-                Icon(
-                    imageVector = Icons.Rounded.Add,
-                    contentDescription = "Özel etiket ekle",
-                    tint = colors.chipUnselectedFg,
-                    modifier = Modifier.size(20.dp)
-                )
+                Box(
+                    modifier = Modifier
+                        .size(38.dp)
+                        .clip(CircleShape)
+                        .background(colors.chipUnselectedBg)
+                        .border(1.dp, colors.subtleBorder, CircleShape),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.Add,
+                        contentDescription = "Özel etiket ekle",
+                        tint = colors.chipUnselectedFg,
+                        modifier = Modifier.size(20.dp)
+                    )
+                }
             }
         }
     }

@@ -5,6 +5,7 @@ import java.time.LocalDate
 import java.time.YearMonth
 import java.time.ZoneId
 import java.time.temporal.ChronoUnit
+import java.util.Locale
 
 object PeriodHelper {
 
@@ -21,7 +22,7 @@ object PeriodHelper {
     fun monthKeyOf(date: LocalDate): String = monthKeyOf(YearMonth.from(date))
 
     fun monthKeyOf(ym: YearMonth): String =
-        "%04d-%02d".format(ym.year, ym.monthValue)
+        String.format(Locale.ROOT, "%04d-%02d", ym.year, ym.monthValue)
 
     fun monthKeyOf(epochMillis: Long, zoneId: ZoneId = ZoneId.systemDefault()): String =
         monthKeyOf(Instant.ofEpochMilli(epochMillis).atZone(zoneId).toLocalDate())
@@ -80,7 +81,14 @@ object PeriodHelper {
     ): String {
         val dt = Instant.ofEpochMilli(epochMillis).atZone(zoneId)
         val month = shortMonthNames[dt.monthValue - 1]
-        return "%d %s %02d:%02d".format(dt.dayOfMonth, month, dt.hour, dt.minute)
+        return String.format(
+            Locale.ROOT,
+            "%d %s %02d:%02d",
+            dt.dayOfMonth,
+            month,
+            dt.hour,
+            dt.minute
+        )
     }
 
     fun formatCsvDate(
@@ -88,7 +96,9 @@ object PeriodHelper {
         zoneId: ZoneId = ZoneId.systemDefault()
     ): String {
         val dt = Instant.ofEpochMilli(epochMillis).atZone(zoneId)
-        return "%04d-%02d-%02d %02d:%02d".format(
+        return String.format(
+            Locale.ROOT,
+            "%04d-%02d-%02d %02d:%02d",
             dt.year,
             dt.monthValue,
             dt.dayOfMonth,

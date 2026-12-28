@@ -7,12 +7,16 @@
 - **Yedek doğrulama sıkılaştırması:** 10 MB dosya boyutu, işlem/etiket sayısı, `uuid`/not/etiket uzunluğu, ileri tarih, ay-tarih tutarlılığı (`2026-13` gibi geçersiz aylar) ve tutar üst sınırı kontrolleri eklendi; geri yükleme atomik kalır.
 - **DataStore ve hata yolları:** Bozuk ayar dosyalarında güvenli varsayılanlara dönüş, geri yükleme/Drive yazma hatalarında hata yönetimi ve Drive bağlantı durumunun doğrulanması iyileştirildi.
 - **CSV formül enjeksiyonu koruması:** `=`, `+`, `-`, `@`, sekme veya satır başıyla başlayan serbest metin hücreleri Excel uyumlu biçimde etkisizleştirilir; tutar sütunları sayısal kalır.
+- **Gelir etiketleri:** Gider ve gelir etiketleri ayrıldı; gelir kayıtları `Maaş`, `Ek Gelir`, `Diğer Gelir` varsayılanlarıyla gelir, hızlı maaş gerçek `Maaş` etiketiyle kaydedilir. Mevcut kurulumlar şema v3'e otomatik geçer; yedekler etiket türünü korur.
+- **Parıltı varsayılanı:** Yeni kurulumlarda parıltı kapalıdır; isteğe bağlı olarak yalnız OLED koyu temada açılır.
 - **Ay dönümü ve gece yarısı:** Tarih/ay hesapları yenilendiğinde kayıtların yanlış aya düşmesi riski azaltıldı; yükleme tamamlanmadan onaylanan kayıtların etiketsiz/yanlış para birimiyle oluşması engellendi.
 - **Drive/SAF bekleyen işlemler:** Ekran döndürmede bekleyen Drive/SAF işlemleri ve onay durumu korunur; sessizce yok sayılan işlem ve takılı "işlem sürüyor" durumu giderildi.
 - **Temizlik:** Kullanılmayan eski yıkıcı JSON içe aktarma yolu, ölü olay/efektler ve kullanılmayan `org.json` test bağımlılığı kaldırıldı. Yedekleme yalnızca Android SAF JSON dosyası ve isteğe bağlı Google Drive (`appDataFolder`) üzerinden yürür.
 - **Ana ekran düzeni:** Küçük ekran/16:9/yatay modda tuş takımı en az 48 dp yükseklikle erişilebilir kalır; üst kart gerekirse kaydırılabilir, ipucu/güncelleme şeridi tuşları sıkıştırmaz.
 - **Soğuk açılış:** Pencere arka planı tema ile eşlenir ve yükleme ekranı gösterilir; açık/koyu tema ilk kare flaşı giderilir.
 - **Rapor ve CSV:** Rapor ekranının tüm bölümleri aynı dönem filtresini izler; Rapor CSV'si seçili dönemi, Ayarlar CSV'si tüm işlemleri aktarır.
+- **Arayüz ve erişilebilirlik:** Açık tema kontrastı iyileştirildi; dinamik koyu temada gelir onay tuşu okunur; animasyonlar 240 ms altına indirildi, bouncy spring kaldırıldı; tüm sayısal stiller `tnum`; 48 dp dokunma hedefleri, seçim durumu semantiği, görünür `FilterChip` seçimi, boş durum aksiyonları, düzenleme sheet'inde klavye uyumu ve büyük yazı tipi taşma düzeltmeleri.
+- **Güncelleyici güvenliği:** Güncelleme indirmeleri yalnız izinli GitHub HTTPS adreslerinden ve sınırlı boyutta yapılır; APK'nın paket adı, sürüm kodu ve imzası kurulumdan önce doğrulanır; iptal/yeniden deneme yarışları giderildi.
 
 ### CI, release ve tedarik zinciri
 - Release iş akışı tag (`v100.xx`) ile `versionName`/`versionCode` eşleşmesini ve tag commit'inin `origin/main` atası olduğunu doğrular; yanlış tag'te kalıcı güncelleme döngüsü riski kapatıldı.

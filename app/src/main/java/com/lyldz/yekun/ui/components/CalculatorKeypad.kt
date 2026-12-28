@@ -4,6 +4,7 @@ import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -42,6 +43,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.lyldz.yekun.domain.TransactionType
 import com.lyldz.yekun.ui.icons.YekunIcons
+import com.lyldz.yekun.ui.theme.YekunMotion
 import com.lyldz.yekun.ui.theme.YekunTheme
 
 @Composable
@@ -65,12 +67,16 @@ fun CalculatorKeypad(
             inputType == TransactionType.INCOME -> colors.incomeColor
             else -> colors.confirmSurface
         },
+        animationSpec = tween(durationMillis = YekunMotion.ConfirmColorMs),
         label = "confirmBg"
     )
     val confirmFg = when {
         !hasValidAmount -> colors.mutedText
-        inputType == TransactionType.INCOME && colors.isOled -> Color(0xFF021F13)
-        inputType == TransactionType.INCOME -> Color.White
+        // Income confirm uses the income accent as its surface in every mode, so
+        // the check ink must come from the token (dark ink on mint in dark /
+        // dynamic-dark, white on deep green in light / dynamic-light). Using
+        // `isOled` here left dynamic-dark on white/#18E299 = 1.70:1 (U-03/Y1).
+        inputType == TransactionType.INCOME -> colors.incomeOnColor
         else -> colors.confirmContent
     }
 
@@ -284,9 +290,9 @@ private fun KeypadPill(
     val haptic = LocalHapticFeedback.current
 
     val scale by animateFloatAsState(
-        targetValue = if (isPressed) 0.93f else 1f,
+        targetValue = if (isPressed) YekunMotion.KeyPressScale else 1f,
         animationSpec = spring(
-            dampingRatio = Spring.DampingRatioMediumBouncy,
+            dampingRatio = Spring.DampingRatioNoBouncy,
             stiffness = Spring.StiffnessHigh
         ),
         label = "keyScale"

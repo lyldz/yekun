@@ -22,10 +22,12 @@ import com.lyldz.yekun.domain.LedgerCalculator
 import com.lyldz.yekun.domain.MonthSummary
 import com.lyldz.yekun.domain.PeriodHelper
 import com.lyldz.yekun.domain.Tag
+import com.lyldz.yekun.domain.TagKind
 import com.lyldz.yekun.domain.Transaction
 import com.lyldz.yekun.domain.TransactionType
 import com.lyldz.yekun.domain.TurkishCurrencyFormatter
 import com.lyldz.yekun.domain.UserSettings
+import com.lyldz.yekun.domain.toTagKind
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.channels.Channel
@@ -41,6 +43,7 @@ import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import java.io.File
+import java.io.IOException
 import java.time.Instant
 import java.time.LocalDate
 import java.time.YearMonth
@@ -169,9 +172,6 @@ class YekunViewModel(
 
     init {
         viewModelScope.launch {
-            repository.ensureDefaultTags()
-        }
-        viewModelScope.launch {
             val prefs = updateRepository.preferencesState.first()
             if (prefs.autoCheckEnabled) {
                 checkForUpdates(manual = false)
@@ -202,7 +202,7 @@ class YekunViewModel(
                 _control.update { it.copy(rawInput = "") }
 
             is YekunUiEvent.InputTypeChanged ->
-                _control.update { it.copy(inputType = event.type) }
+                _control.update { it.copy(inputType = event.type, selectedTagId = null) }
 
             is YekunUiEvent.TagSelected ->
                 _control.update { it.copy(selectedTagId = event.tagId) }
@@ -354,10 +354,13 @@ class YekunViewModel(
             expenseKurus = activeSummary.totalExpenseKurus
         )
 
-        val resolvedSelectedTagId = if (ctrl.selectedTagId != null && tags.any { it.id == ctrl.selectedTagId }) {
+        val availableTags = tags.filter { it.kind == ctrl.inputType.toTagKind() }
+        val resolvedSelectedTagId = if (
+            ctrl.selectedTagId != null && availableTags.any { it.id == ctrl.selectedTagId }
+        ) {
             ctrl.selectedTagId
         } else {
-            tags.firstOrNull()?.id
+            availableTags.firstOrNull()?.id
         }
 
         val resolvedTagFilterId = ctrl.historyTagFilterId?.takeIf { id -> tags.any { it.id == id } }
@@ -459,10 +462,8 @@ class YekunViewModel(
         }
 
         val timestamp = resolveTimestampForMonth(effectiveMonthKey)
-        val chosenTag = if (snapshot.inputType == TransactionType.INCOME) {
-            snapshot.selectedTag?.takeIf { snapshot.selectedTagId != null }
-        } else {
-            snapshot.selectedTag
+        val chosenTag = snapshot.selectedTag?.takeIf {
+            it.kind == snapshot.inputType.toTagKind()
         }
 
         viewModelScope.launch {
@@ -483,9 +484,6 @@ class YekunViewModel(
                 )
             }
             _effects.send(YekunUiEffect.HapticConfirm)
-            val label = if (snapshot.inputType == TransactionType.INCOME) "Gelir" else "Gider"
-            val formatted = TurkishCurrencyFormatter.formatKurus(kurus, snapshot.settings.currency.symbol)
-            _effects.send(YekunUiEffect.ShowMessage("$label kaydedildi: $formatted"))
         }
     }
 
@@ -507,12 +505,20 @@ class YekunViewModel(
         }
         val effectiveMonthKey = _control.value.selectedMonthKey
         val timestamp = resolveTimestampForMonth(effectiveMonthKey)
+        val salaryTag = snapshot.tags.firstOrNull {
+            it.name.equals("Maaş", ignoreCase = true) && it.kind == TagKind.INCOME
+        } ?: snapshot.tags.firstOrNull { it.name.equals("Maaş", ignoreCase = true) }
 
         viewModelScope.launch {
             repository.addTransaction(
                 type = TransactionType.INCOME,
                 amountKurus = kurus,
-                tag = Tag(id = 0L, name = "Maaş", colorHex = 0xFF18E299L),
+                tag = salaryTag ?: Tag(
+                    id = 0L,
+                    name = "Maaş",
+                    colorHex = 0xFF2DD4BFL,
+                    kind = TagKind.INCOME
+                ),
                 note = "Aylık maaş",
                 timestampMillis = timestamp,
                 monthKey = effectiveMonthKey
@@ -525,8 +531,6 @@ class YekunViewModel(
                 )
             }
             _effects.send(YekunUiEffect.HapticConfirm)
-            val formatted = TurkishCurrencyFormatter.formatKurus(kurus, snapshot.settings.currency.symbol)
-            _effects.send(YekunUiEffect.ShowMessage("Maaş eklendi: $formatted"))
         }
     }
 
@@ -561,8 +565,9 @@ class YekunViewModel(
     }
 
     private fun addCustomTag(name: String, colorHex: Long?) {
+        val kind = _control.value.inputType.toTagKind()
         viewModelScope.launch {
-            repository.addTag(name, colorHex)
+            repository.addTag(name, colorHex, kind)
                 .onSuccess { created ->
                     _control.update {
                         it.copy(
@@ -1132,12 +1137,16 @@ class YekunViewModel(
                     )
                 }
             }
-            .onFailure {
+            .onFailure { error ->
+                val offline = error is IOException
                 updateConverter {
                     it.copy(
                         isRefreshing = false,
-                        errorMessage = "Kur bilgisi alınamadı. " +
-                            "İnternet bağlantınızı kontrol edip yeniden deneyin."
+                        errorMessage = if (offline) {
+                            "Çevrimdışı: son bilinen kurlar"
+                        } else {
+                            "Kurlar güncellenemedi; son bilinen kurlar gösteriliyor."
+                        }
                     )
                 }
             }

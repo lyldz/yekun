@@ -14,6 +14,19 @@ enum class TransactionType(val storageValue: String) {
     }
 }
 
+enum class TagKind {
+    EXPENSE,
+    INCOME;
+
+    companion object {
+        fun fromStorage(value: String): TagKind =
+            if (value.equals(INCOME.name, ignoreCase = true)) INCOME else EXPENSE
+    }
+}
+
+fun TransactionType.toTagKind(): TagKind =
+    if (this == TransactionType.INCOME) TagKind.INCOME else TagKind.EXPENSE
+
 enum class BalanceStatus {
     HEALTHY,
     WARNING,
@@ -59,7 +72,8 @@ data class Tag(
     val name: String,
     val colorHex: Long,
     val isDefault: Boolean = false,
-    val sortOrder: Int = 0
+    val sortOrder: Int = 0,
+    val kind: TagKind = TagKind.EXPENSE
 )
 
 data class Transaction(
@@ -138,7 +152,7 @@ data class PeriodMeta(
 
 data class UserSettings(
     val themeMode: AppThemeMode = AppThemeMode.OLED_DARK,
-    val glowEnabled: Boolean = true,
+    val glowEnabled: Boolean = false,
     val currency: CurrencyOption = CurrencyOption.TRY,
     val hapticsEnabled: Boolean = true,
     val quickStartDismissed: Boolean = false
@@ -153,7 +167,28 @@ object DefaultTags {
         Tag(name = "Kırtasiye", colorHex = 0xFFA78BFAL, isDefault = true, sortOrder = 4),
         Tag(name = "Sağlık", colorHex = 0xFFFB7185L, isDefault = true, sortOrder = 5),
         Tag(name = "Giyim", colorHex = 0xFFF472B6L, isDefault = true, sortOrder = 6),
-        Tag(name = "Diğer", colorHex = 0xFF94A3B8L, isDefault = true, sortOrder = 7)
+        Tag(name = "Diğer", colorHex = 0xFF94A3B8L, isDefault = true, sortOrder = 7),
+        Tag(
+            name = "Maaş",
+            colorHex = 0xFF2DD4BFL,
+            isDefault = true,
+            sortOrder = 8,
+            kind = TagKind.INCOME
+        ),
+        Tag(
+            name = "Ek Gelir",
+            colorHex = 0xFFA3E635L,
+            isDefault = true,
+            sortOrder = 9,
+            kind = TagKind.INCOME
+        ),
+        Tag(
+            name = "Diğer Gelir",
+            colorHex = 0xFF94A3B8L,
+            isDefault = true,
+            sortOrder = 10,
+            kind = TagKind.INCOME
+        )
     )
 
     val customColorPalette: List<Long> = listOf(

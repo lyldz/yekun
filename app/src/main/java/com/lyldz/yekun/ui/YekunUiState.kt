@@ -17,6 +17,7 @@ import com.lyldz.yekun.domain.TagBreakdown
 import com.lyldz.yekun.domain.Transaction
 import com.lyldz.yekun.domain.TransactionType
 import com.lyldz.yekun.domain.UserSettings
+import com.lyldz.yekun.domain.toTagKind
 import java.math.BigDecimal
 
 enum class DrivePendingAction {
@@ -82,8 +83,11 @@ data class YekunUiState(
     val currencyConverter: CurrencyConverterUiState = CurrencyConverterUiState(),
     val isReady: Boolean = false
 ) {
+    val tagsForInput: List<Tag>
+        get() = tags.filter { it.kind == inputType.toTagKind() }
+
     val selectedTag: Tag?
-        get() = tags.firstOrNull { it.id == selectedTagId } ?: tags.firstOrNull()
+        get() = tags.firstOrNull { it.id == selectedTagId } ?: tagsForInput.firstOrNull()
 
     val showCurrencyConverter: Boolean
         get() = currencyConverter.visible

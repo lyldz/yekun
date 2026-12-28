@@ -18,10 +18,11 @@
 | Alan | Durum | Kanıt / kapsam |
 |---|---|---|
 | Veri güvenliği ve çekirdek P0 batch 1 | ✅ Tamamlandı (`d33dbdd`) | K-01/K-02, K-03/B-09, K-04/K-05/K-06/K-14, K-07, K-08/K-13/K-15, K-17, K-22, K-09 |
-| CI/release/doküman sertleştirmesi | ✅ Tamamlandı (bu değişiklik seti) | B-01…B-06, B-07 (checksum), B-12; P-03/P-14/P-17/P-19/P-22/P-24/P-25 |
-| UI/erişilebilirlik | 🟡 Kısmen | U-01/U-02 tamam (düzen, soğuk açılış/yükleme kapısı); U-03/U-04, U-06…U-18 devam ediyor |
-| Rapor kapsamı + gelir etiketi | 🟡 Kısmen | P0-3 (P-01/K-18) tamam; P0-4 (P-02 gelir etiketi/Maaş) planlandı |
-| Güncelleyici P1 sağlamlaştırması | ⏳ Planlandı | K-10 (URL/redirect allowlist), K-11 (boyut/APK kimlik ön kontrolü), K-12 (iptal/retry `.part` yarışı) |
+| CI/release/doküman sertleştirmesi | ✅ Tamamlandı (`7395eb5`) | B-01…B-06, B-07 (checksum), B-12; P-03/P-14/P-17/P-19/P-22/P-24/P-25 |
+| UI/erişilebilirlik P1 | ✅ Tamamlandı (çalışma ağacı/commit) | U-01…U-04, U-06…U-18; P-05/P-06/P-08/P-09/P-10/P-12; U-20/U-21 |
+| Rapor kapsamı + gelir etiketi | ✅ Tamamlandı | P0-3 (P-01/K-18) + P0-4 (P-02 gelir etiketi/Maaş, DB v3, yedek `kind`) |
+| Güncelleyici P1 sağlamlaştırması | ✅ Tamamlandı | K-10 (URL/redirect allowlist), K-11 (boyut/APK kimlik ön kontrolü), K-12 (iptal/retry `.part` + mutex) |
+| P2 temizlik/hijyen/iyileştirme | ⏳ Sırada | K-19/K-25/K-26, U-19/U-22…U-31, B-10/B-11/B-13/B-16, hijyen/doküman |
 | Özellikler F-01…F-03 | ⏳ Dalga 3 | Aşağıda §3.3 |
 | Release v100.06 | ⏳ Tag öncesi | Sürüm bump'ı (`100.06`/`10006`) henüz yapılmadı; mevcut `100.05`/`10005` |
 

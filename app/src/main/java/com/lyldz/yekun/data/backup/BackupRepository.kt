@@ -9,6 +9,7 @@ import com.lyldz.yekun.data.db.YekunDatabase
 import com.lyldz.yekun.domain.AppThemeMode
 import com.lyldz.yekun.domain.CurrencyOption
 import com.lyldz.yekun.domain.DefaultTags
+import com.lyldz.yekun.domain.TagKind
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
@@ -45,7 +46,8 @@ class BackupRepository(
                     name = tag.name,
                     colorHex = tag.colorHex,
                     isDefault = tag.isDefault,
-                    sortOrder = tag.sortOrder
+                    sortOrder = tag.sortOrder,
+                    kind = tag.kind
                 )
             },
             transactions = transactions.map { tx ->
@@ -123,7 +125,8 @@ class BackupRepository(
                     name = tag.name,
                     colorHex = tag.colorHex,
                     isDefault = tag.isDefault,
-                    sortOrder = tag.sortOrder
+                    sortOrder = tag.sortOrder,
+                    kind = tag.kind.name
                 )
             }
         }
@@ -138,7 +141,8 @@ class BackupRepository(
                     name = normalizedName,
                     colorHex = tag.colorHex,
                     isDefault = tag.isDefault,
-                    sortOrder = index
+                    sortOrder = index,
+                    kind = TagKind.fromStorage(tag.kind).name
                 )
             )
             val resolvedId = if (insertedId > 0L) {
@@ -209,7 +213,8 @@ class BackupRepository(
                     name = normalizedName,
                     colorHex = tag.colorHex,
                     isDefault = tag.isDefault,
-                    sortOrder = nextSortOrder + insertedTags
+                    sortOrder = nextSortOrder + insertedTags,
+                    kind = TagKind.fromStorage(tag.kind).name
                 )
             )
             val resolvedId = if (insertedId > 0L) {

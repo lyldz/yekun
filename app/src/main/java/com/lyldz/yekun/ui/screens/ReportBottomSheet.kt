@@ -14,6 +14,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.PaddingValues
@@ -23,6 +24,7 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -57,6 +59,8 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -64,8 +68,10 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.lyldz.yekun.domain.BalanceStatus
 import com.lyldz.yekun.domain.HistoryFilter
+import com.lyldz.yekun.domain.MonthSummary
 import com.lyldz.yekun.domain.PeriodHelper
 import com.lyldz.yekun.domain.TagBreakdown
+import com.lyldz.yekun.domain.TransactionType
 import com.lyldz.yekun.domain.TurkishCurrencyFormatter
 import com.lyldz.yekun.ui.YekunUiEvent
 import com.lyldz.yekun.ui.YekunUiState
@@ -121,17 +127,26 @@ fun ReportBottomSheet(
             }
             if (state.reportTagBreakdown.isEmpty()) {
                 item(key = "report_tag_empty") {
-                    EmptyBreakdownCard()
+                    EmptyBreakdownCard(
+                        onAddExpense = {
+                            onEvent(YekunUiEvent.InputTypeChanged(TransactionType.EXPENSE))
+                            onDismiss()
+                        }
+                    )
                 }
             } else {
                 items(
                     items = state.reportTagBreakdown,
                     key = { item -> "report_tag_${item.tagId}_${item.tagName}" }
                 ) { item ->
+                    // P-12: etiketsiz (null) veya silinmiş etiket satırı ölü tıklama üretmesin.
+                    val tagFilterId = item.tagId?.takeIf { id -> state.tags.any { it.id == id } }
                     TagBreakdownRow(
                         item = item,
                         currencySymbol = state.settings.currency.symbol,
-                        onClick = { onEvent(YekunUiEvent.FilterHistoryByTag(item.tagId)) }
+                        onClick = tagFilterId?.let { id ->
+                            { onEvent(YekunUiEvent.FilterHistoryByTag(id)) }
+                        }
                     )
                 }
             }
@@ -169,6 +184,17 @@ private fun balanceAccentColor(status: BalanceStatus): Color {
     }
 }
 
+/** U-04: gövde boyutundaki yüzde/uyarı metinleri için okunaklı ön plan rengi. */
+@Composable
+private fun percentTextColor(status: BalanceStatus): Color {
+    val colors = YekunTheme.colors
+    return when (status) {
+        BalanceStatus.HEALTHY -> colors.glowHealthy
+        BalanceStatus.WARNING -> colors.warningText
+        BalanceStatus.NEGATIVE -> colors.glowNegative
+    }
+}
+
 @Composable
 private fun ReportHeader(
     subtitle: String,
@@ -192,7 +218,8 @@ private fun ReportHeader(
                 style = MaterialTheme.typography.headlineSmall,
                 color = colors.keyContent,
                 fontWeight = FontWeight.Bold,
-                maxLines = 1
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis
             )
             Text(
                 text = subtitle,
@@ -203,27 +230,35 @@ private fun ReportHeader(
             )
         }
 
+        // U-08: 40 dp görsel daire korunur, tıklama hedefi 48 dp.
         Box(
             modifier = Modifier
-                .size(40.dp)
+                .size(48.dp)
                 .clip(CircleShape)
-                .background(colors.chipUnselectedBg)
-                .then(
-                    if (colors.isOled) {
-                        Modifier.border(1.dp, colors.subtleBorder, CircleShape)
-                    } else {
-                        Modifier
-                    }
-                )
                 .clickable(role = Role.Button, onClick = onDismiss),
             contentAlignment = Alignment.Center
         ) {
-            Icon(
-                imageVector = Icons.Rounded.Close,
-                contentDescription = "Raporu kapat",
-                tint = colors.keyContent,
-                modifier = Modifier.size(20.dp)
-            )
+            Box(
+                modifier = Modifier
+                    .size(40.dp)
+                    .clip(CircleShape)
+                    .background(colors.chipUnselectedBg)
+                    .then(
+                        if (colors.isOled) {
+                            Modifier.border(1.dp, colors.subtleBorder, CircleShape)
+                        } else {
+                            Modifier
+                        }
+                    ),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.Close,
+                    contentDescription = "Raporu kapat",
+                    tint = colors.keyContent,
+                    modifier = Modifier.size(20.dp)
+                )
+            }
         }
     }
 }
@@ -241,6 +276,7 @@ private fun ReportHeroCard(
 
     var showRemaining by remember { mutableStateOf(false) }
     val swipeThreshold = with(LocalDensity.current) { 48.dp.toPx() }
+    val heroStateDescription = if (showRemaining) "Kalan görünümü" else "Harcanan görünümü"
 
     Column(
         modifier = modifier
@@ -248,7 +284,12 @@ private fun ReportHeroCard(
             .clip(shape)
             .background(colors.elevatedCard)
             .border(1.dp, colors.subtleBorder, shape)
-            .clickable(role = Role.Button) { showRemaining = !showRemaining }
+            // U-09: durum geçişi ekran okuyucuya stateDescription + onClickLabel ile duyurulur.
+            .semantics { stateDescription = heroStateDescription }
+            .clickable(
+                role = Role.Button,
+                onClickLabel = "Görünümü değiştir"
+            ) { showRemaining = !showRemaining }
             .pointerInput(swipeThreshold) {
                 var totalDrag = 0f
                 detectHorizontalDragGestures(
@@ -289,6 +330,12 @@ private fun ReportHeroCard(
             label = "reportHeroToggle"
         ) { isRemaining ->
             val itemAccent = if (isRemaining) remainingAccent else colors.expenseColor
+            // U-04: % rozet metni uyarı durumunda warningText; diğer durumlarda accent.
+            val percentColor = if (isRemaining) {
+                percentTextColor(state.reportBalanceStatus)
+            } else {
+                colors.expenseColor
+            }
             val percent = if (isRemaining) summary.remainingPercent else summary.spentPercent
             val amountText = if (isRemaining) {
                 TurkishCurrencyFormatter.formatKurus(
@@ -324,8 +371,9 @@ private fun ReportHeroCard(
                         style = MaterialTheme.typography.titleMedium.copy(
                             fontFeatureSettings = "tnum"
                         ),
-                        color = itemAccent,
+                        color = percentColor,
                         fontWeight = FontWeight.Bold,
+                        maxLines = 1,
                         modifier = Modifier
                             .clip(RoundedCornerShape(50))
                             .background(itemAccent.copy(alpha = 0.15f))
@@ -358,7 +406,6 @@ private fun ReportSummaryRow(
     state: YekunUiState,
     modifier: Modifier = Modifier
 ) {
-    val colors = YekunTheme.colors
     val summary = state.reportSummary
     val currencySymbol = state.settings.currency.symbol
     val periodTitle = state.historyPeriodMeta.title.ifBlank {
@@ -371,121 +418,184 @@ private fun ReportSummaryRow(
         elapsedDays
     }
     val accent = balanceAccentColor(state.reportBalanceStatus)
-    val shape = RoundedCornerShape(22.dp)
-    val cardModifier = Modifier
-        .clip(shape)
-        .background(colors.elevatedCard)
-        .border(1.dp, colors.subtleBorder, shape)
+    val ringPercentColor = percentTextColor(state.reportBalanceStatus)
+    val fontScale = LocalDensity.current.fontScale
 
-    Row(
-        modifier = modifier
-            .fillMaxWidth()
-            .height(IntrinsicSize.Min),
-        horizontalArrangement = Arrangement.spacedBy(12.dp)
-    ) {
-        Column(
-            modifier = Modifier
-                .weight(1f)
-                .fillMaxHeight()
-                .then(cardModifier)
-                .padding(15.dp),
-            verticalArrangement = Arrangement.SpaceBetween
-        ) {
-            Text(
-                text = "Toplam Gelir",
-                style = MaterialTheme.typography.labelMedium,
-                color = colors.mutedText,
-                maxLines = 1
-            )
-            Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                Text(
-                    text = "+" + TurkishCurrencyFormatter.formatKurus(
-                        kurus = summary.totalIncomeKurus,
-                        currencySymbol = currencySymbol,
-                        hideZeroDecimals = true
-                    ),
-                    style = MaterialTheme.typography.titleMedium.copy(
-                        fontFeatureSettings = "tnum",
-                        fontWeight = FontWeight.Bold
-                    ),
-                    color = colors.incomeColor,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
+    // U-16: dar ekranda veya büyük yazı tipinde özet kartları üst üste dizilir;
+    // gelir tutarı ellipsis'e düşüp kesilmez.
+    BoxWithConstraints(modifier = modifier.fillMaxWidth()) {
+        // 360 dp ve altı ile büyük yazı tipinde iki özet kartı alt alta; tutarlar kesilmez.
+        val stacked = maxWidth < 340.dp || fontScale > 1.15f
+        if (stacked) {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                ReportIncomeSummaryCard(
+                    summary = summary,
+                    currencySymbol = currencySymbol,
+                    periodTitle = periodTitle,
+                    modifier = Modifier.fillMaxWidth()
                 )
-                Text(
-                    text = periodTitle,
-                    style = MaterialTheme.typography.labelSmall,
-                    color = colors.mutedText,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
+                ReportRingSummaryCard(
+                    summary = summary,
+                    accent = accent,
+                    ringPercentColor = ringPercentColor,
+                    elapsedDays = elapsedDays,
+                    totalDays = totalDays,
+                    modifier = Modifier.fillMaxWidth()
+                )
+            }
+        } else {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(IntrinsicSize.Min),
+                horizontalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                ReportIncomeSummaryCard(
+                    summary = summary,
+                    currencySymbol = currencySymbol,
+                    periodTitle = periodTitle,
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxHeight()
+                )
+                ReportRingSummaryCard(
+                    summary = summary,
+                    accent = accent,
+                    ringPercentColor = ringPercentColor,
+                    elapsedDays = elapsedDays,
+                    totalDays = totalDays,
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxHeight()
                 )
             }
         }
+    }
+}
 
-        Column(
-            modifier = Modifier
-                .weight(1f)
-                .fillMaxHeight()
-                .then(cardModifier)
-                .padding(horizontal = 12.dp, vertical = 14.dp),
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.SpaceBetween
+@Composable
+private fun ReportIncomeSummaryCard(
+    summary: MonthSummary,
+    currencySymbol: String,
+    periodTitle: String,
+    modifier: Modifier = Modifier
+) {
+    val colors = YekunTheme.colors
+    val shape = RoundedCornerShape(22.dp)
+    Column(
+        modifier = modifier
+            .clip(shape)
+            .background(colors.elevatedCard)
+            .border(1.dp, colors.subtleBorder, shape)
+            .padding(15.dp),
+        verticalArrangement = Arrangement.SpaceBetween
+    ) {
+        Text(
+            text = "Toplam Gelir",
+            style = MaterialTheme.typography.labelMedium,
+            color = colors.mutedText,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
+        )
+        Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+            Text(
+                text = "+" + TurkishCurrencyFormatter.formatKurus(
+                    kurus = summary.totalIncomeKurus,
+                    currencySymbol = currencySymbol,
+                    hideZeroDecimals = true
+                ),
+                style = MaterialTheme.typography.titleMedium.copy(
+                    fontFeatureSettings = "tnum",
+                    fontWeight = FontWeight.Bold
+                ),
+                color = colors.incomeColor,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+            Text(
+                text = periodTitle,
+                style = MaterialTheme.typography.labelSmall,
+                color = colors.mutedText,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
+    }
+}
+
+@Composable
+private fun ReportRingSummaryCard(
+    summary: MonthSummary,
+    accent: Color,
+    ringPercentColor: Color,
+    elapsedDays: Int,
+    totalDays: Int,
+    modifier: Modifier = Modifier
+) {
+    val colors = YekunTheme.colors
+    val shape = RoundedCornerShape(22.dp)
+    Column(
+        modifier = modifier
+            .clip(shape)
+            .background(colors.elevatedCard)
+            .border(1.dp, colors.subtleBorder, shape)
+            .padding(horizontal = 12.dp, vertical = 14.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.SpaceBetween
+    ) {
+        Box(
+            modifier = Modifier.size(88.dp),
+            contentAlignment = Alignment.Center
         ) {
-            Box(
-                modifier = Modifier.size(88.dp),
-                contentAlignment = Alignment.Center
-            ) {
-                Canvas(modifier = Modifier.fillMaxSize()) {
-                    val strokeWidth = 8.dp.toPx()
-                    val inset = strokeWidth / 2f
-                    val arcSize = Size(size.width - strokeWidth, size.height - strokeWidth)
-                    val topLeft = Offset(inset, inset)
-                    val trackColor = if (colors.isDark) {
-                        Color.White.copy(alpha = 0.14f)
-                    } else {
-                        colors.subtleBorder
-                    }
+            Canvas(modifier = Modifier.fillMaxSize()) {
+                val strokeWidth = 8.dp.toPx()
+                val inset = strokeWidth / 2f
+                val arcSize = Size(size.width - strokeWidth, size.height - strokeWidth)
+                val topLeft = Offset(inset, inset)
+                // U-13/G20-G21: halka rayı açık ve koyu temada >=3:1 (mutedText %70).
+                val trackColor = colors.mutedText.copy(alpha = 0.7f)
 
+                drawArc(
+                    color = trackColor,
+                    startAngle = -90f,
+                    sweepAngle = 360f,
+                    useCenter = false,
+                    topLeft = topLeft,
+                    size = arcSize,
+                    style = Stroke(width = strokeWidth, cap = StrokeCap.Round)
+                )
+
+                val fraction = summary.remainingPercent.coerceIn(0, 100) / 100f
+                if (fraction > 0f) {
                     drawArc(
-                        color = trackColor,
+                        color = accent,
                         startAngle = -90f,
-                        sweepAngle = 360f,
+                        sweepAngle = 360f * fraction,
                         useCenter = false,
                         topLeft = topLeft,
                         size = arcSize,
                         style = Stroke(width = strokeWidth, cap = StrokeCap.Round)
                     )
-
-                    val fraction = summary.remainingPercent.coerceIn(0, 100) / 100f
-                    if (fraction > 0f) {
-                        drawArc(
-                            color = accent,
-                            startAngle = -90f,
-                            sweepAngle = 360f * fraction,
-                            useCenter = false,
-                            topLeft = topLeft,
-                            size = arcSize,
-                            style = Stroke(width = strokeWidth, cap = StrokeCap.Round)
-                        )
-                    }
                 }
-                Text(
-                    text = "%${summary.remainingPercent}",
-                    style = MaterialTheme.typography.titleMedium.copy(
-                        fontFeatureSettings = "tnum",
-                        fontWeight = FontWeight.Bold
-                    ),
-                    color = accent,
-                    maxLines = 1
-                )
             }
             Text(
-                text = "$elapsedDays/$totalDays. gün",
-                style = MaterialTheme.typography.labelSmall,
-                color = colors.mutedText,
+                text = "%${summary.remainingPercent}",
+                style = MaterialTheme.typography.titleMedium.copy(
+                    fontFeatureSettings = "tnum",
+                    fontWeight = FontWeight.Bold
+                ),
+                // U-04: uyarı durumunda halka % metni warningText.
+                color = ringPercentColor,
                 maxLines = 1
             )
         }
+        Text(
+            text = "$elapsedDays/$totalDays. gün",
+            style = MaterialTheme.typography.labelSmall,
+            color = colors.mutedText,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
+        )
     }
 }
 
@@ -493,7 +603,7 @@ private fun ReportSummaryRow(
 private fun TagBreakdownRow(
     item: TagBreakdown,
     currencySymbol: String,
-    onClick: () -> Unit,
+    onClick: (() -> Unit)?,
     modifier: Modifier = Modifier
 ) {
     val colors = YekunTheme.colors
@@ -507,7 +617,18 @@ private fun TagBreakdownRow(
             .clip(shape)
             .background(colors.elevatedCard)
             .border(1.dp, colors.subtleBorder, shape)
-            .clickable(role = Role.Button, onClick = onClick)
+            // P-12: yalnız filtrelenebilir (mevcut) etiket satırı tıklanabilir.
+            .then(
+                if (onClick != null) {
+                    Modifier.clickable(
+                        role = Role.Button,
+                        onClickLabel = "Bu etiketle geçmişi filtrele",
+                        onClick = onClick
+                    )
+                } else {
+                    Modifier
+                }
+            )
             .padding(horizontal = 14.dp, vertical = 12.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
@@ -557,7 +678,8 @@ private fun TagBreakdownRow(
                     ),
                     color = colors.keyContent,
                     maxLines = 1,
-                    softWrap = false
+                    softWrap = false,
+                    overflow = TextOverflow.Ellipsis
                 )
                 Text(
                     text = "%${item.percent}",
@@ -576,7 +698,8 @@ private fun TagBreakdownRow(
                 .fillMaxWidth()
                 .height(6.dp)
                 .clip(RoundedCornerShape(50))
-                .background(colors.chipUnselectedBg)
+                // U-13/G22: oran çubuğu rayı açık/koyu temada >=3:1 (mutedText %70).
+                .background(colors.mutedText.copy(alpha = 0.7f))
         ) {
             if (fraction > 0f) {
                 Box(
@@ -592,24 +715,46 @@ private fun TagBreakdownRow(
 }
 
 @Composable
-private fun EmptyBreakdownCard(modifier: Modifier = Modifier) {
+private fun EmptyBreakdownCard(
+    onAddExpense: () -> Unit,
+    modifier: Modifier = Modifier
+) {
     val colors = YekunTheme.colors
     val shape = RoundedCornerShape(18.dp)
-    Box(
+    // U-12: boş durum tek cümle yönlendirme + tek aksiyon sunar.
+    Column(
         modifier = modifier
             .fillMaxWidth()
             .clip(shape)
             .background(colors.elevatedCard)
             .border(1.dp, colors.subtleBorder, shape)
-            .padding(horizontal = 16.dp, vertical = 22.dp),
-        contentAlignment = Alignment.Center
+            .padding(horizontal = 16.dp, vertical = 20.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
         Text(
             text = "Bu dönemde gider kaydı yok.",
+            style = MaterialTheme.typography.titleMedium,
+            color = colors.keyContent,
+            fontWeight = FontWeight.SemiBold,
+            textAlign = TextAlign.Center
+        )
+        Text(
+            text = "Gider ekleyince etiket dağılımı burada görünür.",
             style = MaterialTheme.typography.bodyMedium,
             color = colors.mutedText,
             textAlign = TextAlign.Center
         )
+        Spacer(modifier = Modifier.height(4.dp))
+        Button(
+            onClick = onAddExpense,
+            shape = RoundedCornerShape(14.dp)
+        ) {
+            Text(
+                text = "Gider ekle",
+                fontWeight = FontWeight.SemiBold
+            )
+        }
     }
 }
 
@@ -629,7 +774,7 @@ private fun ReportActionsRow(
             onClick = onShowPeriodSummary,
             modifier = Modifier
                 .weight(1f)
-                .height(50.dp),
+                .heightIn(min = 50.dp),
             shape = RoundedCornerShape(16.dp),
             contentPadding = PaddingValues(horizontal = 8.dp)
         ) {
@@ -643,7 +788,8 @@ private fun ReportActionsRow(
                 text = "Dönem Özeti",
                 style = MaterialTheme.typography.labelLarge,
                 fontWeight = FontWeight.SemiBold,
-                maxLines = 1
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
             )
         }
 
@@ -651,7 +797,7 @@ private fun ReportActionsRow(
             onClick = onExportCsv,
             modifier = Modifier
                 .weight(1f)
-                .height(50.dp),
+                .heightIn(min = 50.dp),
             shape = RoundedCornerShape(16.dp),
             contentPadding = PaddingValues(horizontal = 8.dp)
         ) {
@@ -665,7 +811,8 @@ private fun ReportActionsRow(
                 text = "CSV'ye Aktar",
                 style = MaterialTheme.typography.labelLarge,
                 fontWeight = FontWeight.SemiBold,
-                maxLines = 1
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
             )
         }
     }

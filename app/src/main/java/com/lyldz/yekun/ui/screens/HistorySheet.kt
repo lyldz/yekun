@@ -5,6 +5,7 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -12,6 +13,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -21,11 +23,14 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
+import androidx.compose.material3.Button
 import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -37,6 +42,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -106,6 +112,9 @@ fun HistorySheet(
                 dayGroups = state.dayGroups,
                 tagsById = tagsById,
                 currencySymbol = currencySymbol,
+                tagFilterActive = state.historyTagFilterId != null,
+                onAddRecord = onClose,
+                onClearTagFilter = { onEvent(YekunUiEvent.FilterHistoryByTag(null)) },
                 onTransactionClick = { tx -> onEvent(YekunUiEvent.SetEditingTransaction(tx)) },
                 modifier = Modifier
                     .fillMaxWidth()
@@ -157,16 +166,17 @@ private fun HistoryHeader(
                 text = "Geçmiş",
                 style = MaterialTheme.typography.headlineMedium,
                 color = colors.keyContent,
-                maxLines = 1
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
             )
 
             if (tagFilterName != null) {
                 Row(
                     modifier = Modifier
                         .weight(1f, fill = false)
+                        .heightIn(min = 48.dp)
                         .clip(RoundedCornerShape(50))
-                        .background(colors.chipSelectedBg)
-                        .padding(start = 10.dp, end = 4.dp, top = 4.dp, bottom = 4.dp),
+                        .background(colors.chipSelectedBg),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(2.dp)
                 ) {
@@ -174,13 +184,16 @@ private fun HistoryHeader(
                         text = "Etiket: $tagFilterName",
                         style = MaterialTheme.typography.labelMedium,
                         color = colors.chipSelectedFg,
-                        modifier = Modifier.weight(1f, fill = false),
+                        modifier = Modifier
+                            .weight(1f, fill = false)
+                            .padding(start = 12.dp),
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )
+                    // U-08: 14 dp ikon için 48 dp tıklama hedefi.
                     Box(
                         modifier = Modifier
-                            .size(24.dp)
+                            .size(48.dp)
                             .clip(CircleShape)
                             .clickable(role = Role.Button, onClick = onClearTagFilter),
                         contentAlignment = Alignment.Center
@@ -189,7 +202,7 @@ private fun HistoryHeader(
                             imageVector = Icons.Rounded.Close,
                             contentDescription = "Etiket filtresini temizle",
                             tint = colors.chipSelectedFg,
-                            modifier = Modifier.size(14.dp)
+                            modifier = Modifier.size(16.dp)
                         )
                     }
                 }
@@ -206,27 +219,35 @@ private fun SheetCloseButton(
     modifier: Modifier = Modifier
 ) {
     val colors = YekunTheme.colors
+    // U-08: 40 dp görsel daire korunur, tıklama hedefi 48 dp.
     Box(
         modifier = modifier
-            .size(40.dp)
+            .size(48.dp)
             .clip(CircleShape)
-            .background(colors.chipUnselectedBg)
-            .then(
-                if (colors.isOled) {
-                    Modifier.border(1.dp, colors.subtleBorder, CircleShape)
-                } else {
-                    Modifier
-                }
-            )
             .clickable(role = Role.Button, onClick = onClick),
         contentAlignment = Alignment.Center
     ) {
-        Icon(
-            imageVector = Icons.Rounded.Close,
-            contentDescription = "Geçmişi kapat",
-            tint = colors.keyContent,
-            modifier = Modifier.size(20.dp)
-        )
+        Box(
+            modifier = Modifier
+                .size(40.dp)
+                .clip(CircleShape)
+                .background(colors.chipUnselectedBg)
+                .then(
+                    if (colors.isOled) {
+                        Modifier.border(1.dp, colors.subtleBorder, CircleShape)
+                    } else {
+                        Modifier
+                    }
+                ),
+            contentAlignment = Alignment.Center
+        ) {
+            Icon(
+                imageVector = Icons.Rounded.Close,
+                contentDescription = "Geçmişi kapat",
+                tint = colors.keyContent,
+                modifier = Modifier.size(20.dp)
+            )
+        }
     }
 }
 
@@ -253,8 +274,10 @@ private fun MonthSelectorRow(
 
     LazyRow(
         state = listState,
-        modifier = modifier.fillMaxWidth(),
-        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 4.dp),
+        modifier = modifier
+            .fillMaxWidth()
+            .selectableGroup(),
+        contentPadding = PaddingValues(horizontal = 16.dp),
         horizontalArrangement = Arrangement.spacedBy(8.dp)
     ) {
         items(items = monthKeys, key = { it }) { monthKey ->
@@ -266,29 +289,43 @@ private fun MonthSelectorRow(
             }
             val label = PeriodHelper.shortMonthName(monthKey) + yearSuffix
             val isSelected = monthKey == selectedMonthKey
+            // U-08/U-09: 36 dp görsel çip, 48 dp hedef; seçili ay semantiği.
             Box(
                 modifier = Modifier
-                    .height(36.dp)
+                    .heightIn(min = 48.dp)
                     .clip(RoundedCornerShape(50))
-                    .background(if (isSelected) colors.chipSelectedBg else colors.chipUnselectedBg)
-                    .then(
-                        if (!isSelected && colors.isOled) {
-                            Modifier.border(1.dp, colors.subtleBorder, RoundedCornerShape(50))
-                        } else {
-                            Modifier
-                        }
-                    )
-                    .clickable(role = Role.Tab) { onMonthSelected(monthKey) }
-                    .padding(horizontal = 14.dp),
+                    .selectable(
+                        selected = isSelected,
+                        role = Role.Tab,
+                        onClick = { onMonthSelected(monthKey) }
+                    ),
                 contentAlignment = Alignment.Center
             ) {
-                Text(
-                    text = label,
-                    style = MaterialTheme.typography.labelLarge,
-                    color = if (isSelected) colors.chipSelectedFg else colors.chipUnselectedFg,
-                    fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
-                    maxLines = 1
-                )
+                Box(
+                    modifier = Modifier
+                        .height(36.dp)
+                        .clip(RoundedCornerShape(50))
+                        .background(
+                            if (isSelected) colors.chipSelectedBg else colors.chipUnselectedBg
+                        )
+                        .then(
+                            if (!isSelected && colors.isOled) {
+                                Modifier.border(1.dp, colors.subtleBorder, RoundedCornerShape(50))
+                            } else {
+                                Modifier
+                            }
+                        )
+                        .padding(horizontal = 14.dp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text(
+                        text = label,
+                        style = MaterialTheme.typography.labelLarge,
+                        color = if (isSelected) colors.chipSelectedFg else colors.chipUnselectedFg,
+                        fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
+                        maxLines = 1
+                    )
+                }
             }
         }
     }
@@ -305,6 +342,22 @@ private fun PeriodSummaryCard(
     val colors = YekunTheme.colors
     val shape = RoundedCornerShape(20.dp)
     val netKurus = incomeKurus - expenseKurus
+    val fontScale = LocalDensity.current.fontScale
+    val incomeText = "+" + TurkishCurrencyFormatter.formatKurus(
+        kurus = incomeKurus,
+        currencySymbol = currencySymbol,
+        hideZeroDecimals = true
+    )
+    val expenseText = "−" + TurkishCurrencyFormatter.formatKurus(
+        kurus = expenseKurus,
+        currencySymbol = currencySymbol,
+        hideZeroDecimals = true
+    )
+    val netText = TurkishCurrencyFormatter.formatKurus(
+        kurus = netKurus,
+        currencySymbol = currencySymbol,
+        hideZeroDecimals = true
+    )
 
     Column(
         modifier = modifier
@@ -357,40 +410,87 @@ private fun PeriodSummaryCard(
             )
         }
 
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(8.dp)
-        ) {
-            SummaryStat(
-                label = "Toplam Gelir",
-                value = "+" + TurkishCurrencyFormatter.formatKurus(
-                    kurus = incomeKurus,
-                    currencySymbol = currencySymbol,
-                    hideZeroDecimals = true
-                ),
-                valueColor = colors.incomeColor,
-                modifier = Modifier.weight(1f)
-            )
-            SummaryStat(
-                label = "Toplam Gider",
-                value = "−" + TurkishCurrencyFormatter.formatKurus(
-                    kurus = expenseKurus,
-                    currencySymbol = currencySymbol,
-                    hideZeroDecimals = true
-                ),
-                valueColor = colors.expenseColor,
-                modifier = Modifier.weight(1f)
-            )
-            SummaryStat(
-                label = "Kalan",
-                value = TurkishCurrencyFormatter.formatKurus(
-                    kurus = netKurus,
-                    currencySymbol = currencySymbol,
-                    hideZeroDecimals = true
-                ),
-                valueColor = if (netKurus < 0L) colors.expenseColor else colors.keyContent,
-                modifier = Modifier.weight(1f)
-            )
+        // U-16: tutarlar asla ellipsis'e düşmesin. Büyük yazı tipinde üç özet alt alta;
+        // dar ekranda gelir/gider iki sütun, "Kalan" tam satır; geniş ekranda üç sütun.
+        BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
+            val largeFont = fontScale > 1.15f
+            val narrow = maxWidth < 360.dp
+            when {
+                largeFont -> {
+                    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        SummaryStat(
+                            label = "Toplam Gelir",
+                            value = incomeText,
+                            valueColor = colors.incomeColor,
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                        SummaryStat(
+                            label = "Toplam Gider",
+                            value = expenseText,
+                            valueColor = colors.expenseColor,
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                        SummaryStat(
+                            label = "Kalan",
+                            value = netText,
+                            valueColor = if (netKurus < 0L) colors.expenseColor else colors.keyContent,
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                    }
+                }
+                narrow -> {
+                    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            SummaryStat(
+                                label = "Toplam Gelir",
+                                value = incomeText,
+                                valueColor = colors.incomeColor,
+                                modifier = Modifier.weight(1f)
+                            )
+                            SummaryStat(
+                                label = "Toplam Gider",
+                                value = expenseText,
+                                valueColor = colors.expenseColor,
+                                modifier = Modifier.weight(1f)
+                            )
+                        }
+                        SummaryStat(
+                            label = "Kalan",
+                            value = netText,
+                            valueColor = if (netKurus < 0L) colors.expenseColor else colors.keyContent,
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                    }
+                }
+                else -> {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        SummaryStat(
+                            label = "Toplam Gelir",
+                            value = incomeText,
+                            valueColor = colors.incomeColor,
+                            modifier = Modifier.weight(1f)
+                        )
+                        SummaryStat(
+                            label = "Toplam Gider",
+                            value = expenseText,
+                            valueColor = colors.expenseColor,
+                            modifier = Modifier.weight(1f)
+                        )
+                        SummaryStat(
+                            label = "Kalan",
+                            value = netText,
+                            valueColor = if (netKurus < 0L) colors.expenseColor else colors.keyContent,
+                            modifier = Modifier.weight(1f)
+                        )
+                    }
+                }
+            }
         }
     }
 }
@@ -411,7 +511,8 @@ private fun SummaryStat(
             text = label,
             style = MaterialTheme.typography.labelSmall,
             color = colors.mutedText,
-            maxLines = 1
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
         )
         Text(
             text = value,
@@ -434,35 +535,51 @@ private fun HistoryFilterRow(
     val colors = YekunTheme.colors
 
     LazyRow(
-        modifier = modifier.fillMaxWidth(),
-        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 2.dp),
+        modifier = modifier
+            .fillMaxWidth()
+            .selectableGroup(),
+        contentPadding = PaddingValues(horizontal = 16.dp),
         horizontalArrangement = Arrangement.spacedBy(8.dp)
     ) {
         items(items = HistoryFilter.entries, key = { it.name }) { filter ->
             val isSelected = filter == selectedFilter
+            // U-08/U-09: 34 dp görsel çip, 48 dp hedef; seçili filtre semantiği.
             Box(
                 modifier = Modifier
-                    .height(34.dp)
+                    .heightIn(min = 48.dp)
                     .clip(RoundedCornerShape(50))
-                    .background(if (isSelected) colors.chipSelectedBg else colors.chipUnselectedBg)
-                    .then(
-                        if (!isSelected && colors.isOled) {
-                            Modifier.border(1.dp, colors.subtleBorder, RoundedCornerShape(50))
-                        } else {
-                            Modifier
-                        }
-                    )
-                    .clickable(role = Role.Tab) { onFilterSelected(filter) }
-                    .padding(horizontal = 12.dp),
+                    .selectable(
+                        selected = isSelected,
+                        role = Role.Tab,
+                        onClick = { onFilterSelected(filter) }
+                    ),
                 contentAlignment = Alignment.Center
             ) {
-                Text(
-                    text = filter.label,
-                    style = MaterialTheme.typography.labelMedium,
-                    color = if (isSelected) colors.chipSelectedFg else colors.chipUnselectedFg,
-                    fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
-                    maxLines = 1
-                )
+                Box(
+                    modifier = Modifier
+                        .height(34.dp)
+                        .clip(RoundedCornerShape(50))
+                        .background(
+                            if (isSelected) colors.chipSelectedBg else colors.chipUnselectedBg
+                        )
+                        .then(
+                            if (!isSelected && colors.isOled) {
+                                Modifier.border(1.dp, colors.subtleBorder, RoundedCornerShape(50))
+                            } else {
+                                Modifier
+                            }
+                        )
+                        .padding(horizontal = 12.dp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text(
+                        text = filter.label,
+                        style = MaterialTheme.typography.labelMedium,
+                        color = if (isSelected) colors.chipSelectedFg else colors.chipUnselectedFg,
+                        fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
+                        maxLines = 1
+                    )
+                }
             }
         }
     }
@@ -473,6 +590,9 @@ private fun HistoryDayList(
     dayGroups: List<DayGroup>,
     tagsById: Map<Long, Tag>,
     currencySymbol: String,
+    tagFilterActive: Boolean,
+    onAddRecord: () -> Unit,
+    onClearTagFilter: () -> Unit,
     onTransactionClick: (Transaction) -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -488,7 +608,11 @@ private fun HistoryDayList(
     ) {
         if (dayGroups.isEmpty()) {
             item(key = "history_empty_state") {
-                EmptyHistoryCard()
+                EmptyHistoryCard(
+                    tagFilterActive = tagFilterActive,
+                    onAddRecord = onAddRecord,
+                    onClearTagFilter = onClearTagFilter
+                )
             }
         } else {
             dayGroups.forEach { group ->
@@ -521,11 +645,17 @@ private fun HistoryDayList(
 }
 
 @Composable
-private fun EmptyHistoryCard(modifier: Modifier = Modifier) {
+private fun EmptyHistoryCard(
+    tagFilterActive: Boolean,
+    onAddRecord: () -> Unit,
+    onClearTagFilter: () -> Unit,
+    modifier: Modifier = Modifier
+) {
     val colors = YekunTheme.colors
     val shape = RoundedCornerShape(20.dp)
 
-    Box(
+    // U-12: boş durum tek cümle yönlendirme + tek aksiyon sunar.
+    Column(
         modifier = modifier
             .fillMaxWidth()
             .padding(top = 12.dp)
@@ -538,15 +668,37 @@ private fun EmptyHistoryCard(modifier: Modifier = Modifier) {
                     Modifier
                 }
             )
-            .padding(horizontal = 20.dp, vertical = 28.dp),
-        contentAlignment = Alignment.Center
+            .padding(horizontal = 20.dp, vertical = 24.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
         Text(
-            text = "Bu dönemde kayıt yok.",
-            style = MaterialTheme.typography.bodyLarge,
+            text = if (tagFilterActive) "Bu etikette kayıt yok." else "Bu dönemde kayıt yok.",
+            style = MaterialTheme.typography.titleMedium,
+            color = colors.keyContent,
+            fontWeight = FontWeight.SemiBold,
+            textAlign = TextAlign.Center
+        )
+        Text(
+            text = if (tagFilterActive) {
+                "Filtreyi temizleyip tüm kayıtları görebilirsin."
+            } else {
+                "Ana ekranda tutar girip ✓ ile ilk kaydını ekle."
+            },
+            style = MaterialTheme.typography.bodyMedium,
             color = colors.mutedText,
             textAlign = TextAlign.Center
         )
+        Spacer(modifier = Modifier.height(4.dp))
+        Button(
+            onClick = if (tagFilterActive) onClearTagFilter else onAddRecord,
+            shape = RoundedCornerShape(14.dp)
+        ) {
+            Text(
+                text = if (tagFilterActive) "Filtreyi temizle" else "Kayıt ekle",
+                fontWeight = FontWeight.SemiBold
+            )
+        }
     }
 }
 
@@ -564,7 +716,8 @@ private fun DayHeader(
         style = MaterialTheme.typography.labelLarge.copy(letterSpacing = 0.4.sp),
         color = colors.mutedText,
         fontWeight = FontWeight.Bold,
-        maxLines = 1
+        maxLines = 1,
+        overflow = TextOverflow.Ellipsis
     )
 }
 
@@ -582,8 +735,9 @@ private fun TransactionRow(
     val amountText = (if (isIncome) "+" else "−") +
         TurkishCurrencyFormatter.formatKurus(transaction.amountKurus, currencySymbol)
     val amountColor = if (isIncome) colors.incomeColor else colors.expenseColor
+    val fontScale = LocalDensity.current.fontScale
 
-    Row(
+    BoxWithConstraints(
         modifier = modifier
             .fillMaxWidth()
             .clip(shape)
@@ -596,53 +750,106 @@ private fun TransactionRow(
                 }
             )
             .clickable(role = Role.Button, onClick = onClick)
-            .padding(horizontal = 14.dp, vertical = 12.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(12.dp)
+            .padding(horizontal = 14.dp, vertical = 12.dp)
     ) {
-        Box(
-            modifier = Modifier
-                .size(10.dp)
-                .clip(CircleShape)
-                .background(dotColor)
-        )
-
-        Column(
-            modifier = Modifier.weight(1f),
-            verticalArrangement = Arrangement.spacedBy(2.dp)
-        ) {
-            Text(
-                text = transaction.tagName.ifBlank { "Diğer" },
-                style = MaterialTheme.typography.titleMedium,
-                color = colors.keyContent,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
-            if (transaction.note.isNotBlank()) {
+        // U-16: büyük yazı tipi/dar ekranda tutar ikinci satıra iner; para verisi kesilmez.
+        val stacked = fontScale > 1.5f || maxWidth < 280.dp
+        if (stacked) {
+            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.Top,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .padding(top = 6.dp)
+                            .size(10.dp)
+                            .clip(CircleShape)
+                            .background(dotColor)
+                    )
+                    TransactionDetails(
+                        transaction = transaction,
+                        modifier = Modifier.weight(1f)
+                    )
+                }
                 Text(
-                    text = transaction.note,
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = colors.mutedText,
+                    text = amountText,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(start = 22.dp),
+                    style = MaterialTheme.typography.titleLarge.copy(fontFeatureSettings = "tnum"),
+                    color = amountColor,
+                    fontWeight = FontWeight.Bold,
+                    textAlign = TextAlign.End,
                     maxLines = 1,
+                    softWrap = false,
                     overflow = TextOverflow.Ellipsis
                 )
             }
+        } else {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(10.dp)
+                        .clip(CircleShape)
+                        .background(dotColor)
+                )
+                TransactionDetails(
+                    transaction = transaction,
+                    modifier = Modifier.weight(1f)
+                )
+                Text(
+                    text = amountText,
+                    style = MaterialTheme.typography.titleLarge.copy(fontFeatureSettings = "tnum"),
+                    color = amountColor,
+                    fontWeight = FontWeight.Bold,
+                    textAlign = TextAlign.End,
+                    maxLines = 1,
+                    softWrap = false,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun TransactionDetails(
+    transaction: Transaction,
+    modifier: Modifier = Modifier
+) {
+    val colors = YekunTheme.colors
+    Column(
+        modifier = modifier,
+        verticalArrangement = Arrangement.spacedBy(2.dp)
+    ) {
+        Text(
+            text = transaction.tagName.ifBlank { "Diğer" },
+            style = MaterialTheme.typography.titleMedium,
+            color = colors.keyContent,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
+        )
+        if (transaction.note.isNotBlank()) {
             Text(
-                text = PeriodHelper.formatTimestampShort(transaction.timestampMillis),
-                style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
+                text = transaction.note,
+                style = MaterialTheme.typography.bodyMedium,
                 color = colors.mutedText,
-                maxLines = 1
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
             )
         }
-
         Text(
-            text = amountText,
-            style = MaterialTheme.typography.titleLarge.copy(fontFeatureSettings = "tnum"),
-            color = amountColor,
-            fontWeight = FontWeight.Bold,
-            textAlign = TextAlign.End,
+            text = PeriodHelper.formatTimestampShort(transaction.timestampMillis),
+            style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
+            color = colors.mutedText,
             maxLines = 1,
-            softWrap = false
+            overflow = TextOverflow.Ellipsis
         )
     }
 }
@@ -661,7 +868,8 @@ private fun DayTotalRow(
     )
     val totalColor = when {
         netKurus < 0L -> colors.expenseColor
-        netKurus > 0L -> colors.incomeColor
+        // U-04: incomeColor canvas üzerinde 4.30 (<4.5); pozitif gün toplamı glowHealthy kullanır.
+        netKurus > 0L -> colors.glowHealthy
         else -> colors.mutedText
     }
 
@@ -675,7 +883,11 @@ private fun DayTotalRow(
         Text(
             text = "Gün toplamı",
             style = MaterialTheme.typography.labelMedium,
-            color = colors.mutedText
+            color = colors.mutedText,
+            modifier = Modifier.weight(1f),
+            textAlign = TextAlign.End,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
         )
         Spacer(modifier = Modifier.width(8.dp))
         Text(
@@ -683,7 +895,9 @@ private fun DayTotalRow(
             style = MaterialTheme.typography.labelLarge.copy(fontFeatureSettings = "tnum"),
             color = totalColor,
             fontWeight = FontWeight.Bold,
-            maxLines = 1
+            maxLines = 1,
+            softWrap = false,
+            overflow = TextOverflow.Ellipsis
         )
     }
 }

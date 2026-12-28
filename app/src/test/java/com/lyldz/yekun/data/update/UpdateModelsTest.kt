@@ -57,8 +57,8 @@ class UpdateModelsTest {
               "prerelease": false,
               "published_at": "2026-12-24T10:00:00Z",
               "assets": [
-                {"name": "yekun-v100.03-release.apk", "browser_download_url": "https://example.com/app.apk", "size": 12345},
-                {"name": "yekun-v100.03-release.apk.sha256", "browser_download_url": "https://example.com/app.sha256", "size": 80}
+                {"name": "yekun-v100.03-release.apk", "browser_download_url": "https://github.com/lyldz/yekun/releases/download/v100.03/yekun-v100.03-release.apk", "size": 12345},
+                {"name": "yekun-v100.03-release.apk.sha256", "browser_download_url": "https://github.com/lyldz/yekun/releases/download/v100.03/yekun-v100.03-release.apk.sha256", "size": 80}
               ]
             }
         """.trimIndent()
@@ -100,6 +100,81 @@ class UpdateModelsTest {
                 current
             )
         )
+    }
+
+    @Test
+    fun parseRelease_rejectsNonGitHubAssetUrl() {
+        val body = releaseJsonWithAssets(
+            tag = "v100.03",
+            apkUrl = "https://evil.example/yekun-v100.03-release.apk",
+            shaUrl = "https://evil.example/yekun-v100.03-release.apk.sha256"
+        )
+
+        val error = expectUpdateFailure {
+            ReleaseParser.parseJson(body, json, AppVersion.parse("100.02")!!)
+        }
+
+        assertTrue(error.message.orEmpty().contains("adres"))
+    }
+
+    @Test
+    fun parseRelease_rejectsHttpAssetUrl() {
+        val body = releaseJsonWithAssets(
+            tag = "v100.03",
+            apkUrl = "http://github.com/lyldz/yekun/releases/download/v100.03/" +
+                "yekun-v100.03-release.apk"
+        )
+
+        val error = expectUpdateFailure {
+            ReleaseParser.parseJson(body, json, AppVersion.parse("100.02")!!)
+        }
+
+        assertTrue(error.message.orEmpty().contains("adres"))
+    }
+
+    @Test
+    fun parseRelease_rejectsWrongAssetFileNameInUrl() {
+        val body = releaseJsonWithAssets(
+            tag = "v100.03",
+            apkUrl = "https://github.com/lyldz/yekun/releases/download/v100.03/yanlis-ad.apk"
+        )
+
+        val error = expectUpdateFailure {
+            ReleaseParser.parseJson(body, json, AppVersion.parse("100.02")!!)
+        }
+
+        assertTrue(error.message.orEmpty().contains("uyuşmuyor"))
+    }
+
+    @Test
+    fun parseRelease_rejectsAssetUrlWithDifferentTag() {
+        val body = releaseJsonWithAssets(
+            tag = "v100.03",
+            apkUrl = "https://github.com/lyldz/yekun/releases/download/v100.02/" +
+                "yekun-v100.03-release.apk"
+        )
+
+        val error = expectUpdateFailure {
+            ReleaseParser.parseJson(body, json, AppVersion.parse("100.02")!!)
+        }
+
+        assertTrue(error.message.orEmpty().contains("uyuşmuyor"))
+    }
+
+    @Test
+    fun parseRelease_ignoresUnknownAssetNames() {
+        val body = releaseJsonWithAssets(
+            tag = "v100.03",
+            apkName = "yanlis-ad.apk",
+            shaName = "yanlis-ad.apk.sha256"
+        )
+
+        val release = ReleaseParser.parseJson(body, json, AppVersion.parse("100.02")!!)
+
+        assertNotNull(release)
+        assertEquals("v100.03", release!!.tagName)
+        assertNull(release.apkAsset)
+        assertNull(release.sha256Asset)
     }
 
     @Test
@@ -184,6 +259,14 @@ class UpdateModelsTest {
     }
 
     @Test
+    fun sha256Hex_bytesMatchesKnownVector() {
+        assertEquals(
+            "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad",
+            sha256Hex("abc".toByteArray())
+        )
+    }
+
+    @Test
     fun isValidSha256Hex_rejectsNonHexAndWrongLength() {
         assertTrue(isValidSha256Hex("a".repeat(64)))
         assertFalse(isValidSha256Hex("A".repeat(64)))
@@ -201,4 +284,33 @@ class UpdateModelsTest {
           "assets": []
         }
         """.trimIndent()
+
+    private fun releaseJsonWithAssets(
+        tag: String,
+        apkName: String = "yekun-$tag-release.apk",
+        apkUrl: String = "https://github.com/lyldz/yekun/releases/download/$tag/$apkName",
+        shaName: String = "yekun-$tag-release.apk.sha256",
+        shaUrl: String = "https://github.com/lyldz/yekun/releases/download/$tag/$shaName"
+    ): String =
+        """
+        {
+          "tag_name": "$tag",
+          "body": "notes",
+          "draft": false,
+          "prerelease": false,
+          "assets": [
+            {"name": "$apkName", "browser_download_url": "$apkUrl", "size": 12345},
+            {"name": "$shaName", "browser_download_url": "$shaUrl", "size": 80}
+          ]
+        }
+        """.trimIndent()
+
+    private fun expectUpdateFailure(block: () -> Unit): UpdateException {
+        try {
+            block()
+        } catch (error: UpdateException) {
+            return error
+        }
+        throw AssertionError("UpdateException bekleniyordu.")
+    }
 }

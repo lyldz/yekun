@@ -47,7 +47,7 @@ class SettingsDataStore(private val context: Context) {
                 ?: AppThemeMode.OLED_DARK
             UserSettings(
                 themeMode = theme,
-                glowEnabled = prefs[Keys.GLOW_ENABLED] ?: true,
+                glowEnabled = prefs[Keys.GLOW_ENABLED] ?: false,
                 currency = CurrencyOption.fromSymbol(prefs[Keys.CURRENCY_SYMBOL] ?: "₺"),
                 hapticsEnabled = prefs[Keys.HAPTICS_ENABLED] ?: true,
                 quickStartDismissed = prefs[Keys.QUICK_START_DISMISSED] ?: false

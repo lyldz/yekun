@@ -11,6 +11,7 @@ import com.lyldz.yekun.domain.DataPortability
 import com.lyldz.yekun.domain.DefaultTags
 import com.lyldz.yekun.domain.PeriodHelper
 import com.lyldz.yekun.domain.Tag
+import com.lyldz.yekun.domain.TagKind
 import com.lyldz.yekun.domain.Transaction
 import com.lyldz.yekun.domain.TransactionType
 import com.lyldz.yekun.domain.UserSettings
@@ -74,7 +75,11 @@ class YekunRepository(
         dao.deleteTransactionById(id)
     }
 
-    suspend fun addTag(rawName: String, colorHex: Long? = null): Result<Tag> = runCatching {
+    suspend fun addTag(
+        rawName: String,
+        colorHex: Long? = null,
+        kind: TagKind = TagKind.EXPENSE
+    ): Result<Tag> = runCatching {
         val name = rawName.trim()
         require(name.isNotEmpty()) { "Etiket adı boş olamaz." }
         require(name.length <= 24) { "Etiket adı en fazla 24 karakter olabilir." }
@@ -88,11 +93,19 @@ class YekunRepository(
                 name = name,
                 colorHex = chosenColor,
                 isDefault = false,
-                sortOrder = sortOrder
+                sortOrder = sortOrder,
+                kind = kind.name
             )
         )
         require(newId > 0L) { "Etiket eklenemedi." }
-        Tag(id = newId, name = name, colorHex = chosenColor, isDefault = false, sortOrder = sortOrder)
+        Tag(
+            id = newId,
+            name = name,
+            colorHex = chosenColor,
+            isDefault = false,
+            sortOrder = sortOrder,
+            kind = kind
+        )
     }
 
     suspend fun renameTag(tagId: Long, rawNewName: String): Result<Unit> = runCatching {

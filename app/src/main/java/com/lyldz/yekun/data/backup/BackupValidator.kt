@@ -15,6 +15,7 @@ object BackupValidator {
     private const val UTF8_BOM = "\uFEFF"
     private val MONTH_KEY_REGEX = Regex("^(\\d{4})-(\\d{2})$")
     private val ALLOWED_TRANSACTION_TYPES = setOf("INCOME", "EXPENSE")
+    private val ALLOWED_TAG_KINDS = setOf("INCOME", "EXPENSE")
     private const val MIN_YEAR = 2000
     private const val MAX_YEAR = 2100
 
@@ -164,6 +165,12 @@ object BackupValidator {
         payload.tags.forEachIndexed { index, tag ->
             if (tag.name.trim().isEmpty()) {
                 return fail("Yedekteki ${index + 1}. etiket geçersiz: etiket adı boş olamaz.")
+            }
+            if (tag.kind.uppercase(Locale.ROOT) !in ALLOWED_TAG_KINDS) {
+                return fail(
+                    "Yedekteki ${index + 1}. etiket geçersiz: etiket türü " +
+                        "'${tag.kind}' desteklenmiyor."
+                )
             }
             if (tag.name.trim().length > MAX_BACKUP_TAG_NAME_LENGTH) {
                 return fail(

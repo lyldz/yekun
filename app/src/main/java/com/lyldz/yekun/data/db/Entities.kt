@@ -6,6 +6,7 @@ import androidx.room.ForeignKey
 import androidx.room.Index
 import androidx.room.PrimaryKey
 import com.lyldz.yekun.domain.Tag
+import com.lyldz.yekun.domain.TagKind
 import com.lyldz.yekun.domain.Transaction
 import com.lyldz.yekun.domain.TransactionType
 
@@ -22,7 +23,9 @@ data class TagEntity(
     @ColumnInfo(name = "is_default")
     val isDefault: Boolean = false,
     @ColumnInfo(name = "sort_order")
-    val sortOrder: Int = 0
+    val sortOrder: Int = 0,
+    @ColumnInfo(name = "kind")
+    val kind: String = TagKind.EXPENSE.name
 )
 
 @Entity(
@@ -77,7 +80,8 @@ fun TagEntity.toDomain(): Tag = Tag(
     name = name,
     colorHex = colorHex,
     isDefault = isDefault,
-    sortOrder = sortOrder
+    sortOrder = sortOrder,
+    kind = TagKind.fromStorage(kind)
 )
 
 fun Tag.toEntity(): TagEntity = TagEntity(
@@ -85,7 +89,8 @@ fun Tag.toEntity(): TagEntity = TagEntity(
     name = name,
     colorHex = colorHex,
     isDefault = isDefault,
-    sortOrder = sortOrder
+    sortOrder = sortOrder,
+    kind = kind.name
 )
 
 fun TransactionEntity.toDomain(): Transaction = Transaction(

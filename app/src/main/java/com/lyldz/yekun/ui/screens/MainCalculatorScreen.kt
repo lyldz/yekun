@@ -14,11 +14,14 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.rememberScrollState
@@ -275,7 +278,7 @@ private fun TopBalanceCard(
         )
 
         TagChipRow(
-            tags = state.tags,
+            tags = state.tagsForInput,
             selectedTagId = state.selectedTagId,
             hapticsEnabled = state.settings.hapticsEnabled,
             onTagSelected = { tagId -> onEvent(YekunUiEvent.TagSelected(tagId)) },
@@ -316,39 +319,54 @@ private fun TopBar(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
-            Row(
+            // U-08: görsel çip 36 dp kalır, tıklama alanı 48 dp olur.
+            Box(
                 modifier = Modifier
                     // Dar ekranlarda dönem çipi küçülür, düğmeler boyutunu korur.
                     .weight(1f, fill = false)
+                    .heightIn(min = 48.dp)
                     .clip(RoundedCornerShape(50))
-                    .background(if (isNegative) colors.warningPillContainer else colors.chipUnselectedBg)
-                    .then(
-                        if (!isNegative && colors.isOled) {
-                            Modifier.border(1.dp, colors.subtleBorder, RoundedCornerShape(50))
-                        } else {
-                            Modifier
-                        }
-                    )
-                    .clickable(role = Role.Button, onClick = onOpenHistory)
-                    .padding(horizontal = 12.dp, vertical = 8.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    .clickable(
+                        role = Role.Button,
+                        onClickLabel = "Geçmişi aç",
+                        onClick = onOpenHistory
+                    ),
+                contentAlignment = Alignment.CenterStart
             ) {
-                if (isNegative) {
-                    Box(
-                        modifier = Modifier
-                            .size(7.dp)
-                            .clip(CircleShape)
-                            .background(colors.warningPillContent)
+                Row(
+                    modifier = Modifier
+                        .heightIn(min = 36.dp)
+                        .clip(RoundedCornerShape(50))
+                        .background(
+                            if (isNegative) colors.warningPillContainer else colors.chipUnselectedBg
+                        )
+                        .then(
+                            if (!isNegative && colors.isOled) {
+                                Modifier.border(1.dp, colors.subtleBorder, RoundedCornerShape(50))
+                            } else {
+                                Modifier
+                            }
+                        )
+                        .padding(horizontal = 12.dp, vertical = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    if (isNegative) {
+                        Box(
+                            modifier = Modifier
+                                .size(7.dp)
+                                .clip(CircleShape)
+                                .background(colors.warningPillContent)
+                        )
+                    }
+                    Text(
+                        text = pillLabel,
+                        style = MaterialTheme.typography.labelLarge,
+                        color = if (isNegative) colors.warningPillContent else colors.chipUnselectedFg,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
                     )
                 }
-                Text(
-                    text = pillLabel,
-                    style = MaterialTheme.typography.labelLarge,
-                    color = if (isNegative) colors.warningPillContent else colors.chipUnselectedFg,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
             }
 
             TopBarIconButton(
@@ -380,27 +398,35 @@ private fun TopBarIconButton(
     modifier: Modifier = Modifier
 ) {
     val colors = YekunTheme.colors
+    // U-08: 40 dp görsel daire korunur, tıklama hedefi 48 dp'ye genişler.
     Box(
         modifier = modifier
-            .size(40.dp)
+            .size(48.dp)
             .clip(CircleShape)
-            .background(colors.chipUnselectedBg)
-            .then(
-                if (colors.isOled) {
-                    Modifier.border(1.dp, colors.subtleBorder, CircleShape)
-                } else {
-                    Modifier
-                }
-            )
             .clickable(role = Role.Button, onClick = onClick),
         contentAlignment = Alignment.Center
     ) {
-        Icon(
-            imageVector = icon,
-            contentDescription = contentDescription,
-            tint = colors.keyContent,
-            modifier = Modifier.size(21.dp)
-        )
+        Box(
+            modifier = Modifier
+                .size(40.dp)
+                .clip(CircleShape)
+                .background(colors.chipUnselectedBg)
+                .then(
+                    if (colors.isOled) {
+                        Modifier.border(1.dp, colors.subtleBorder, CircleShape)
+                    } else {
+                        Modifier
+                    }
+                ),
+            contentAlignment = Alignment.Center
+        ) {
+            Icon(
+                imageVector = icon,
+                contentDescription = contentDescription,
+                tint = colors.keyContent,
+                modifier = Modifier.size(21.dp)
+            )
+        }
     }
 }
 
@@ -423,25 +449,37 @@ private fun QuickStartPill(
                 } else {
                     Modifier
                 }
-            )
-            .clickable { onEvent(YekunUiEvent.SetQuickSalaryDialogVisible(true)) }
-            .padding(start = 14.dp, end = 4.dp, top = 4.dp, bottom = 4.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(6.dp)
+            ),
+        verticalAlignment = Alignment.CenterVertically
     ) {
-        Text(
-            text = "Maaşını girerek başla",
-            style = MaterialTheme.typography.labelLarge,
-            color = colors.chipUnselectedFg,
-            modifier = Modifier.weight(1f),
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis
-        )
+        // U-09: iç içe clickable yerine satırın metin kısmı tek hedef, kapat ayrı hedef.
+        Row(
+            modifier = Modifier
+                .weight(1f)
+                .heightIn(min = 48.dp)
+                .clickable(
+                    role = Role.Button,
+                    onClickLabel = "Maaş ekle"
+                ) { onEvent(YekunUiEvent.SetQuickSalaryDialogVisible(true)) }
+                .padding(start = 14.dp, end = 4.dp, top = 4.dp, bottom = 4.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text(
+                text = "Maaşını girerek başla",
+                style = MaterialTheme.typography.labelLarge,
+                color = colors.chipUnselectedFg,
+                modifier = Modifier.weight(1f),
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
         Box(
             modifier = Modifier
-                .size(32.dp)
+                .size(48.dp)
                 .clip(CircleShape)
-                .clickable { onEvent(YekunUiEvent.DismissQuickStartHint) },
+                .clickable(role = Role.Button) {
+                    onEvent(YekunUiEvent.DismissQuickStartHint)
+                },
             contentAlignment = Alignment.Center
         ) {
             Icon(
@@ -485,20 +523,25 @@ private fun CenterDisplay(
         )
         Spacer(modifier = Modifier.height(2.dp))
         Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 16.dp),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(10.dp)
+            horizontalArrangement = Arrangement.spacedBy(10.dp, Alignment.CenterHorizontally)
         ) {
             Text(
                 text = "+" + TurkishCurrencyFormatter.formatKurus(summary.totalIncomeKurus, symbol),
-                color = colors.incomeColor.copy(alpha = 0.85f),
+                color = colors.incomeColor,
                 style = MaterialTheme.typography.labelMedium.copy(fontFeatureSettings = "tnum"),
-                maxLines = 1
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
             )
             Text(
                 text = "−" + TurkishCurrencyFormatter.formatKurus(summary.totalExpenseKurus, symbol),
-                color = colors.expenseColor.copy(alpha = 0.85f),
+                color = colors.expenseColor,
                 style = MaterialTheme.typography.labelMedium.copy(fontFeatureSettings = "tnum"),
-                maxLines = 1
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
             )
         }
     }
@@ -533,7 +576,8 @@ private fun InputTypeToggle(
                     Modifier
                 }
             )
-            .padding(3.dp),
+            .padding(3.dp)
+            .selectableGroup(),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(2.dp)
     ) {
@@ -560,27 +604,39 @@ private fun SegmentOption(
     val colors = YekunTheme.colors
     val shape = RoundedCornerShape(50)
 
+    // U-08/U-09: 48 dp dokunma hedefi, görsel segment 32 dp; seçili durum semantiği.
     Box(
         modifier = modifier
+            .heightIn(min = 48.dp)
             .clip(shape)
-            .then(
-                if (isSelected) {
-                    Modifier.background(colors.chipSelectedBg)
-                } else {
-                    Modifier
-                }
-            )
-            .clickable(role = Role.Tab, onClick = onClick)
-            .padding(horizontal = 14.dp, vertical = 7.dp),
+            .selectable(
+                selected = isSelected,
+                role = Role.Tab,
+                onClick = onClick
+            ),
         contentAlignment = Alignment.Center
     ) {
-        Text(
-            text = label,
-            style = MaterialTheme.typography.labelLarge,
-            color = if (isSelected) colors.chipSelectedFg else colors.chipUnselectedFg,
-            fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
-            maxLines = 1
-        )
+        Box(
+            modifier = Modifier
+                .clip(shape)
+                .then(
+                    if (isSelected) {
+                        Modifier.background(colors.chipSelectedBg)
+                    } else {
+                        Modifier
+                    }
+                )
+                .padding(horizontal = 14.dp, vertical = 7.dp),
+            contentAlignment = Alignment.Center
+        ) {
+            Text(
+                text = label,
+                style = MaterialTheme.typography.labelLarge,
+                color = if (isSelected) colors.chipSelectedFg else colors.chipUnselectedFg,
+                fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
+                maxLines = 1
+            )
+        }
     }
 }
 
@@ -610,7 +666,8 @@ private fun LiveInputReadout(
         contentAlignment = Alignment.Center
     ) {
         val availableWidthPx = with(density) { (maxWidth - 8.dp).toPx() }.coerceAtLeast(1f)
-        val fittedFontSize = remember(text, availableWidthPx) {
+        val fontScale = density.fontScale
+        val fittedFontSize = remember(text, availableWidthPx, fontScale) {
             val maxSp = 32f
             val minSp = 18f
             var currentSp = maxSp
@@ -639,6 +696,7 @@ private fun LiveInputReadout(
             color = contentColor,
             maxLines = 1,
             softWrap = false,
+            overflow = TextOverflow.Ellipsis,
             style = TextStyle(
                 fontFamily = FontFamily.SansSerif,
                 fontWeight = FontWeight.ExtraBold,

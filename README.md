@@ -22,7 +22,7 @@
 
 - **Kimin için?** Günlük harcamalarını ve gelirlerini hızlıca not etmek isteyen, Buckwheat ergonomisini seven, verisini öncelikle kendi cihazında tutmayı tercih eden kullanıcılar. (Android'in otomatik bulut yedeği `allowBackup=true` ile açıktır; ayrıntılar ve kapatma için [Mahremiyet Notu](#mahremiyet-notu).)
 - **Hangi sorunu çözer?** Düz mantıkla **KASADA KALAN = Toplam Gelir − Toplam Gider** hesabını tek bakışta gösterir; günlük harcama limitine bölme YOK. Hesap makinesi benzeri tuş takımıyla kuruş hassasiyetinde (`Long`) gider/gelir kaydı eklemenizi, geçmişi düzenlemenizi ve dönem raporunu görmenizi sağlar.
-- **Mahremiyet ve ağ:** İşlem ve etiketler cihazdaki Room veritabanında (`yekun.db`, şema v2), ayarlar DataStore'da (`yekun_settings`), Drive bağlantı bilgileri `yekun_backup_prefs` içinde saklanır. Android'in otomatik bulut yedeği ve cihaz aktarımı `backup_rules.xml` / `data_extraction_rules.xml` ile `yekun.db`, `yekun_settings` ve `yekun_backup_prefs` dosyalarını kapsar; ayrıntılar ve kapatma için [Mahremiyet Notu](#mahremiyet-notu). Yeni cihaza taşımak için isteğe bağlı olarak Android SAF ile JSON dosyası yedeği ya da yalnızca kendi Google hesabınızın gizli `appDataFolder` alanına Google Drive yedeği alabilirsiniz; zorunlu bulut hesabı yoktur. Güncelleme denetimi başarılı olduğunda yalnızca `api.github.com/repos/lyldz/yekun/releases/latest` adresine **tek istek** atılır; REST API başarısız olursa (internet yok, zaman aşımı, 403/429, 5xx, bozuk yanıt) sürüm bilgisi `github.com/lyldz/yekun/releases/latest` yönlendirmesinden, sürüm notu ise yalnızca `releases.atom` akışından alınır. Atom başarısız olursa güncelleme yine çalışır, not boş kalır; web yönlendirmesi de başarısız olursa denetim sessizce başarısız olur. Otomatik denetim Ayarlar → Güncellemeler'den kapatılabilir (varsayılan açık); **kapalıyken açılışta güncelleme isteği yapılmaz (0 istek)**. Kullanıcı kimliği, cihaz bilgisi veya telemetri gönderilmez. Döviz çevirici kurları `open.er-api.com` (`GET /v6/latest/TRY`) adresinden alınır; bu uç nokta erişilemezse aynı sağlayıcının `api.exchangerate-api.com` (`GET /v4/latest/TRY`) yedek uç noktası kullanılır. Yalnızca çevirici açıkken çağrılır, API anahtarı, kimlik, çerez veya telemetri yoktur, girdiğiniz tutar gönderilmez. Kurlar cihazda (`yekun_rates_prefs`) önbelleklenir ve çevrimdışıyken son bilinen kurlarla hesap yapılır.
+- **Mahremiyet ve ağ:** İşlem ve etiketler cihazdaki Room veritabanında (`yekun.db`, şema v3), ayarlar DataStore'da (`yekun_settings`), Drive bağlantı bilgileri `yekun_backup_prefs` içinde saklanır. Android'in otomatik bulut yedeği ve cihaz aktarımı `backup_rules.xml` / `data_extraction_rules.xml` ile `yekun.db`, `yekun_settings` ve `yekun_backup_prefs` dosyalarını kapsar; ayrıntılar ve kapatma için [Mahremiyet Notu](#mahremiyet-notu). Yeni cihaza taşımak için isteğe bağlı olarak Android SAF ile JSON dosyası yedeği ya da yalnızca kendi Google hesabınızın gizli `appDataFolder` alanına Google Drive yedeği alabilirsiniz; zorunlu bulut hesabı yoktur. Güncelleme denetimi başarılı olduğunda yalnızca `api.github.com/repos/lyldz/yekun/releases/latest` adresine **tek istek** atılır; REST API başarısız olursa (internet yok, zaman aşımı, 403/429, 5xx, bozuk yanıt) sürüm bilgisi `github.com/lyldz/yekun/releases/latest` yönlendirmesinden, sürüm notu ise yalnızca `releases.atom` akışından alınır. Atom başarısız olursa güncelleme yine çalışır, not boş kalır; web yönlendirmesi de başarısız olursa denetim sessizce başarısız olur. Otomatik denetim Ayarlar → Güncellemeler'den kapatılabilir (varsayılan açık); **kapalıyken açılışta güncelleme isteği yapılmaz (0 istek)**. Kullanıcı kimliği, cihaz bilgisi veya telemetri gönderilmez. Döviz çevirici kurları `open.er-api.com` (`GET /v6/latest/TRY`) adresinden alınır; bu uç nokta erişilemezse aynı sağlayıcının `api.exchangerate-api.com` (`GET /v4/latest/TRY`) yedek uç noktası kullanılır. Yalnızca çevirici açıkken çağrılır, API anahtarı, kimlik, çerez veya telemetri yoktur, girdiğiniz tutar gönderilmez. Kurlar cihazda (`yekun_rates_prefs`) önbelleklenir ve çevrimdışıyken son bilinen kurlarla hesap yapılır.
 
 ### Ekran Görüntüleri
 
@@ -54,12 +54,12 @@
 - Geri silme tuşuna **uzun basarak** tüm girişi temizleme; kısa basışta son karakteri silme.
 - `Long` kuruş hassasiyetiyle tutar girişi (en fazla 10 tam hane ve 2 ondalık hane), `tr-TR` biçimlendirme (binlik `.`, ondalık `,`) ve `−` / `+` işaretleri.
 - Tuş basışlarında, onaylama ve silme işlemlerinde haptik geri bildirim (ayarlardan kapatılabilir).
-- `Gider (−)` / `Gelir (+)` geçişi; tek dokunuşla etiket seçimi ve renk paletli özel etiket ekleme (`+`, en fazla 24 karakter).
+- `Gider (−)` / `Gelir (+)` geçişi; türe göre ayrı etiket kümeleri (gider: `Market`, `Fatura`, `Yemek`, `Ulaşım`, `Kırtasiye`, `Sağlık`, `Giyim`, `Diğer`; gelir: `Maaş`, `Ek Gelir`, `Diğer Gelir`), tek dokunuşla etiket seçimi ve seçili türe uygun renk paletli özel etiket ekleme (`+`, en fazla 24 karakter). Hızlı maaş gerçek `Maaş` etiketiyle kaydedilir.
 - İlk açılışta boş kasa için "Maaşını girerek başla" ipucu ve hızlı maaş ekleme; ipucu kapatılabilir.
 
 ### Temalar ve OLED Parıltı
 - Üç tema modu: **Buckwheat Açık** (sıcak krem zemin, adaçayı yeşili vurgu), **Işıl Işıl OLED Koyu** (`#000000` saf siyah zemin, parlayan bakiye) ve **Sistem / Dinamik** (Android 12+ duvar kağıdı renkleriyle uyumlu Material You; alt sürümlerde sistem açık/koyu moduna göre Buckwheat/OLED).
-- Açılıp kapatılabilir radial parıltı: koyu temada bakiye metninin arkasında geniş dış halka ve sıkı iç çekirdek ışıması, dikey degrade metin ve yumuşak gölge.
+- Açılıp kapatılabilir radial parıltı (varsayılan **kapalı**): `Işıl Işıl OLED Koyu` temada bakiye metninin arkasında geniş dış halka ve sıkı iç çekirdek ışıması, dikey degrade metin ve yumuşak gölge. Sistem/Dinamik koyu temada kapalıdır.
 - Bakiye durumuna göre renk vurgusu: sağlıklı (yeşil), uyarı (kalan gelirin %20'si veya altı, sarı) ve negatif (kırmızı).
 - İşlem eklendiğinde, düzenlendiğinde veya silindiğinde bakiye metninde kısa nabız animasyonu.
 
@@ -94,7 +94,7 @@
 - `kotlinx.serialization` ile sürümlenmiş JSON yedeği (`schemaVersion` = 1; uygulama sürümü, tarih, para birimi, tema, parıltı ayarı, etiketler ve `uuid`'li işlemler). Yedek doğrulaması tutar, tarih, `uuid`, `YYYY-AA` ay anahtarı, işlem türü ve etiket adını denetler; ileri şema sürümlerini reddeder.
 - Android SAF (Storage Access Framework) ile **Dosyaya Kaydet (JSON)** ve **Dosyadan Geri Yükle (JSON)**; depolama izni istenmez, önerilen dosya adı `yekun-yedek-YYYY-MM-DD.json` biçimindedir.
 - Geri yükleme öncesi önizleme (yedek tarihi, işlem/etiket/ay sayısı) ve iki adımlı onay.
-- İki geri yükleme modu: varsayılan **`MERGE_MISSING`** (yalnızca eksik kayıtları ekler; `uuid` ve tarih+tutar+etiket parmak iziyle tekrarları atlar) ve **`REPLACE_ALL`** (mevcut işlem ve etiketleri silip yedeği yükler, para birimi/tema/parıltı ayarlarını da uygular).
+- İki geri yükleme modu: varsayılan **`MERGE_MISSING`** (yalnızca eksik kayıtları ekler; `uuid` ve tarih+tutar+tür+etiket parmak iziyle tekrarları atlar) ve **`REPLACE_ALL`** (mevcut işlem ve etiketleri silip yedeği yükler, para birimi/tema/parıltı ayarlarını da uygular; etiket türleri `kind` alanıyla korunur).
 - Geri yükleme `Room` `withTransaction` içinde atomiktir; herhangi bir adımda hata olursa tüm değişiklikler geri alınır. `uuid` sütunu şema v2'de benzersiz dizinle korunur.
 - İsteğe bağlı Google Drive yedeği: `appDataFolder` içinde `yekun_backup_v1.json` dosyası; OkHttp ile Drive API v3, `Identity.getAuthorizationClient` ile yetkilendirme, bağlantı keserken `revokeAccess`; 401 hatasında belirteci yenileyip bir kez yeniden dener.
 - Drive kartında son yedek tarihi ve dosya boyutu gösterilir; Drive'dan gelen yedek indirilip doğrulandıktan sonra aynı onay akışına sunulur.
@@ -295,12 +295,12 @@ Başlıca ayarlar (varsayılanlar koddan alınmıştır):
 | Ayar | Varsayılan | Aralık / Seçenekler |
 |---|---|---|
 | Tema | `Işıl Işıl OLED Koyu` | Buckwheat Açık, Işıl Işıl OLED Koyu, Sistem / Dinamik |
-| Parıltı Efekti | Açık | Açık / Kapalı |
+| Parıltı Efekti | Kapalı | Açık / Kapalı |
 | Para Birimi | `₺` (Türk Lirası) | `₺`, `$`, `€`, `£` |
 | Haptik Geri Bildirim | Açık | Açık / Kapalı |
 | Otomatik Güncelleme Denetimi | Açık | Açık / Kapalı |
 
-Ayarlar ekranındaki **Etiket Yönetimi** bölümünden etiket ekleyebilir, adını değiştirebilir veya silebilirsiniz (silinen etikete ait geçmiş kayıtlar korunur). **Yedekleme ve Geri Yükleme** bölümünde Google Drive bağlantısı, cihaz içi SAF JSON yedeği, CSV dışa aktarımı ve iki adımlı **Tüm Verileri Sıfırla** işlemi bulunur.
+Ayarlar ekranındaki **Etiket Yönetimi** bölümünden etiket ekleyebilir, adını değiştirebilir veya silebilirsiniz (silinen etikete ait geçmiş kayıtlar korunur; gider ve gelir etiketleri türlerine göre ayrıdır). **Yedekleme ve Geri Yükleme** bölümünde Google Drive bağlantısı, cihaz içi SAF JSON yedeği, CSV dışa aktarımı ve iki adımlı **Tüm Verileri Sıfırla** işlemi bulunur.
 
 ### Arayüz Dili ve Metinler
 
@@ -308,7 +308,7 @@ Arayüz dili yalnızca **Türkçe**'dir (TR-only); `values-en` gibi bir çeviri 
 
 ### İzinler
 
-`AndroidManifest.xml`'de `INTERNET`, `ACCESS_NETWORK_STATE` ve `REQUEST_INSTALL_PACKAGES` tanımlıdır. Ağ yalnızca isteğe bağlı Google Drive yedeği, varsayılan açık ve kapatılabilir güncelleme denetimi (GitHub API; yedek web/Atom uç noktaları) ve döviz çevirici kurları (`open.er-api.com`; yedek `api.exchangerate-api.com`) için kullanılır; `REQUEST_INSTALL_PACKAGES` yalnızca indirilen güncelleme APK'sını sistem kurulum ekranına açmak içindir. Depolama izni gerekmez; dosya yedekleme, CSV paylaşımı ve güncelleme APK'sının kurulum ekranına iletilmesi Android SAF ve `FileProvider` üzerinden yürür. Otomatik bulut yedeği ve cihaz aktarımı kuralları `backup_rules.xml` ve `data_extraction_rules.xml` içinde tanımlıdır; kapsam ve kapatma için [Mahremiyet Notu](#mahremiyet-notu).
+`AndroidManifest.xml`'de `INTERNET` ve `REQUEST_INSTALL_PACKAGES` tanımlıdır (`ACCESS_NETWORK_STATE` kaynak manifestten kaldırıldı; kodda kullanılmıyordu). Ağ yalnızca isteğe bağlı Google Drive yedeği, varsayılan açık ve kapatılabilir güncelleme denetimi (GitHub API; yedek web/Atom uç noktaları) ve döviz çevirici kurları (`open.er-api.com`; yedek `api.exchangerate-api.com`) için kullanılır; `REQUEST_INSTALL_PACKAGES` yalnızca indirilen güncelleme APK'sını sistem kurulum ekranına açmak içindir. Depolama izni gerekmez; dosya yedekleme, CSV paylaşımı ve güncelleme APK'sının kurulum ekranına iletilmesi Android SAF ve `FileProvider` üzerinden yürür. Otomatik bulut yedeği ve cihaz aktarımı kuralları `backup_rules.xml` ve `data_extraction_rules.xml` içinde tanımlıdır; kapsam ve kapatma için [Mahremiyet Notu](#mahremiyet-notu).
 
 ---
 

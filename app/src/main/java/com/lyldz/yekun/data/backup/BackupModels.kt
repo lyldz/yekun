@@ -20,7 +20,8 @@ data class BackupTagDto(
     val name: String,
     val colorHex: Long,
     val isDefault: Boolean = false,
-    val sortOrder: Int = 0
+    val sortOrder: Int = 0,
+    val kind: String = "EXPENSE"
 )
 
 @Serializable

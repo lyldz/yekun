@@ -13,11 +13,15 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -112,7 +116,8 @@ fun SettingsScreen(
                         text = "Ayarlar",
                         style = MaterialTheme.typography.headlineMedium,
                         color = colors.keyContent,
-                        maxLines = 1
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
                     )
                 }
             }
@@ -126,8 +131,10 @@ fun SettingsScreen(
                     )
                     SettingsSwitchCard(
                         title = "Parıltı Efekti",
-                        description = "OLED koyu temada bakiye etrafında ışıltılı vurgu",
+                        description = "Yalnızca Işıl Işıl OLED Koyu temada bakiye " +
+                            "etrafında ışıltılı vurgu (varsayılan: kapalı)",
                         checked = state.settings.glowEnabled,
+                        enabled = state.settings.themeMode == AppThemeMode.OLED_DARK,
                         onCheckedChange = { enabled ->
                             onEvent(YekunUiEvent.SetGlowEnabled(enabled))
                         }
@@ -244,7 +251,7 @@ fun SettingsScreen(
 
             item(key = "settings_footer") {
                 Text(
-                    text = "Yekün · v${BuildConfig.VERSION_NAME} · İnternet yalnızca " +
+                    text = "Yekün · v${BuildConfig.VERSION_NAME} · İnternet yalnızca döviz kurları, " +
                         "güncelleme denetimi ve isteğe bağlı Drive yedeği için kullanılır",
                     style = MaterialTheme.typography.labelSmall,
                     color = colors.mutedText,
@@ -355,7 +362,8 @@ private fun DriveBackupCard(
                     style = MaterialTheme.typography.titleSmall,
                     fontWeight = FontWeight.SemiBold,
                     color = colors.keyContent,
-                    maxLines = 1
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis
                 )
                 Text(
                     text = "Yedekler yalnızca kendi Google Drive hesabınızın " +
@@ -513,7 +521,8 @@ private fun SafBackupCard(
             style = MaterialTheme.typography.titleSmall,
             fontWeight = FontWeight.SemiBold,
             color = colors.keyContent,
-            maxLines = 1
+            maxLines = 2,
+            overflow = TextOverflow.Ellipsis
         )
         Text(
             text = "Yedeği cihazınıza JSON dosyası olarak kaydedin veya " +
@@ -592,7 +601,8 @@ private fun SectionHeader(
         style = MaterialTheme.typography.titleMedium,
         color = YekunTheme.colors.keyContent,
         fontWeight = FontWeight.Bold,
-        maxLines = 1
+        maxLines = 2,
+        overflow = TextOverflow.Ellipsis
     )
 }
 
@@ -604,27 +614,35 @@ private fun SettingsCircleButton(
     modifier: Modifier = Modifier
 ) {
     val colors = YekunTheme.colors
+    // U-08: 40 dp görsel daire korunur, tıklama hedefi 48 dp.
     Box(
         modifier = modifier
-            .size(40.dp)
+            .size(48.dp)
             .clip(CircleShape)
-            .background(colors.chipUnselectedBg)
-            .then(
-                if (colors.isOled) {
-                    Modifier.border(1.dp, colors.subtleBorder, CircleShape)
-                } else {
-                    Modifier
-                }
-            )
             .clickable(role = Role.Button, onClick = onClick),
         contentAlignment = Alignment.Center
     ) {
-        Icon(
-            imageVector = icon,
-            contentDescription = contentDescription,
-            tint = colors.keyContent,
-            modifier = Modifier.size(20.dp)
-        )
+        Box(
+            modifier = Modifier
+                .size(40.dp)
+                .clip(CircleShape)
+                .background(colors.chipUnselectedBg)
+                .then(
+                    if (colors.isOled) {
+                        Modifier.border(1.dp, colors.subtleBorder, CircleShape)
+                    } else {
+                        Modifier
+                    }
+                ),
+            contentAlignment = Alignment.Center
+        ) {
+            Icon(
+                imageVector = icon,
+                contentDescription = contentDescription,
+                tint = colors.keyContent,
+                modifier = Modifier.size(20.dp)
+            )
+        }
     }
 }
 
@@ -638,7 +656,9 @@ private fun ThemeSelector(
     val shape = RoundedCornerShape(18.dp)
 
     Column(
-        modifier = modifier.fillMaxWidth(),
+        modifier = modifier
+            .fillMaxWidth()
+            .selectableGroup(),
         verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
         AppThemeMode.entries.forEach { mode ->
@@ -653,7 +673,12 @@ private fun ThemeSelector(
                         color = if (selected) MaterialTheme.colorScheme.primary else colors.subtleBorder,
                         shape = shape
                     )
-                    .clickable(role = Role.RadioButton) { onSelect(mode) }
+                    // U-09: seçili tema semantiği (seçili durum + radyo rolü).
+                    .selectable(
+                        selected = selected,
+                        role = Role.RadioButton,
+                        onClick = { onSelect(mode) }
+                    )
                     .padding(horizontal = 14.dp, vertical = 12.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(12.dp)
@@ -694,7 +719,7 @@ private fun ThemeSelector(
                     if (selected) {
                         Icon(
                             imageVector = Icons.Rounded.Check,
-                            contentDescription = "Seçili tema",
+                            contentDescription = null,
                             tint = MaterialTheme.colorScheme.onPrimary,
                             modifier = Modifier.size(15.dp)
                         )
@@ -711,7 +736,8 @@ private fun SettingsSwitchCard(
     description: String,
     checked: Boolean,
     onCheckedChange: (Boolean) -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    enabled: Boolean = true
 ) {
     val colors = YekunTheme.colors
     val shape = RoundedCornerShape(18.dp)
@@ -722,7 +748,13 @@ private fun SettingsSwitchCard(
             .clip(shape)
             .background(colors.elevatedCard)
             .border(1.dp, colors.subtleBorder, shape)
-            .clickable(role = Role.Switch) { onCheckedChange(!checked) }
+            // U-09: satırın tamamı tek odak; içteki Switch ikinci odak üretmez.
+            .toggleable(
+                value = checked,
+                enabled = enabled,
+                role = Role.Switch,
+                onValueChange = onCheckedChange
+            )
             .padding(horizontal = 14.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(12.dp)
@@ -736,7 +768,8 @@ private fun SettingsSwitchCard(
                 style = MaterialTheme.typography.titleSmall,
                 fontWeight = FontWeight.SemiBold,
                 color = colors.keyContent,
-                maxLines = 1
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis
             )
             Text(
                 text = description,
@@ -748,7 +781,8 @@ private fun SettingsSwitchCard(
         }
         Switch(
             checked = checked,
-            onCheckedChange = onCheckedChange,
+            onCheckedChange = null,
+            enabled = enabled,
             colors = SwitchDefaults.colors(
                 checkedThumbColor = colors.chipSelectedFg,
                 checkedTrackColor = colors.chipSelectedBg,
@@ -781,10 +815,14 @@ private fun CurrencySelector(
             style = MaterialTheme.typography.titleSmall,
             fontWeight = FontWeight.SemiBold,
             color = colors.keyContent,
-            maxLines = 1
+            maxLines = 2,
+            overflow = TextOverflow.Ellipsis
         )
+        // U-09: tek seçimli para birimi grubu; seçili durum semantiği.
         Row(
-            modifier = Modifier.fillMaxWidth(),
+            modifier = Modifier
+                .fillMaxWidth()
+                .selectableGroup(),
             horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             CurrencyOption.entries.forEach { option ->
@@ -792,7 +830,7 @@ private fun CurrencySelector(
                 Box(
                     modifier = Modifier
                         .weight(1f)
-                        .height(42.dp)
+                        .height(48.dp)
                         .clip(RoundedCornerShape(50))
                         .background(
                             if (isSelected) colors.chipSelectedBg else colors.chipUnselectedBg
@@ -804,7 +842,11 @@ private fun CurrencySelector(
                                 Modifier
                             }
                         )
-                        .clickable(role = Role.RadioButton) { onSelect(option) },
+                        .selectable(
+                            selected = isSelected,
+                            role = Role.RadioButton,
+                            onClick = { onSelect(option) }
+                        ),
                     contentAlignment = Alignment.Center
                 ) {
                     Text(
@@ -821,7 +863,8 @@ private fun CurrencySelector(
             text = selected.label,
             style = MaterialTheme.typography.bodySmall,
             color = colors.mutedText,
-            maxLines = 1
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
         )
     }
 }
@@ -842,6 +885,7 @@ private fun TagManagementRow(
             .background(colors.elevatedCard)
             .border(1.dp, colors.subtleBorder, shape)
             .clickable(role = Role.Button, onClick = onClick)
+            .heightIn(min = 48.dp)
             .padding(horizontal = 14.dp, vertical = 12.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(12.dp)
@@ -929,7 +973,7 @@ private fun DataActionCard(
                 style = MaterialTheme.typography.titleSmall,
                 fontWeight = FontWeight.SemiBold,
                 color = titleColor,
-                maxLines = 1,
+                maxLines = 2,
                 overflow = TextOverflow.Ellipsis
             )
             Text(

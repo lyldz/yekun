@@ -2,7 +2,6 @@ package com.lyldz.yekun.ui.components
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -10,22 +9,30 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
+import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
@@ -33,6 +40,7 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -44,7 +52,12 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import com.lyldz.yekun.domain.DefaultTags
@@ -52,7 +65,17 @@ import com.lyldz.yekun.domain.Tag
 import com.lyldz.yekun.domain.Transaction
 import com.lyldz.yekun.domain.TransactionType
 import com.lyldz.yekun.domain.TurkishCurrencyFormatter
+import com.lyldz.yekun.domain.toTagKind
 import com.lyldz.yekun.ui.theme.YekunTheme
+
+/** U-10: renk paletindeki swatch'lar için okunabilir adlar (renk tek kodlama olmasın). */
+private val TagColorNames = listOf(
+    "Yeşil", "Mavi", "Turuncu", "Sarı", "Mor",
+    "Gül", "Pembe", "Turkuaz", "İndigo", "Lime"
+)
+
+private fun tagColorLabel(index: Int): String =
+    TagColorNames.getOrElse(index) { "Renk ${index + 1}" }
 
 @Composable
 fun AddTagDialog(
@@ -81,25 +104,57 @@ fun AddTagDialog(
                     color = YekunTheme.colors.mutedText
                 )
                 LazyRow(
-                    horizontalArrangement = Arrangement.spacedBy(10.dp),
-                    contentPadding = PaddingValues(vertical = 4.dp)
+                    modifier = Modifier.selectableGroup(),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    contentPadding = PaddingValues(vertical = 0.dp)
                 ) {
-                    items(DefaultTags.customColorPalette) { colorHex ->
+                    itemsIndexed(
+                        items = DefaultTags.customColorPalette,
+                        key = { _, colorHex -> colorHex }
+                    ) { index, colorHex ->
                         val isSelected = selectedColor == colorHex
+                        val colorLabel = tagColorLabel(index)
+                        // U-08/U-10: 48 dp hedef, 32 dp görsel; seçili durum halka + onay ikonu + semantik.
                         Box(
                             modifier = Modifier
-                                .size(32.dp)
+                                .size(48.dp)
                                 .clip(CircleShape)
-                                .background(Color(colorHex))
-                                .then(
-                                    if (isSelected) {
-                                        Modifier.border(3.dp, MaterialTheme.colorScheme.onSurface, CircleShape)
-                                    } else {
-                                        Modifier
-                                    }
+                                .selectable(
+                                    selected = isSelected,
+                                    role = Role.RadioButton,
+                                    onClick = { selectedColor = colorHex }
                                 )
-                                .clickable { selectedColor = colorHex }
-                        )
+                                .semantics { contentDescription = "Renk: $colorLabel" },
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .size(32.dp)
+                                    .clip(CircleShape)
+                                    .background(Color(colorHex))
+                                    .then(
+                                        if (isSelected) {
+                                            Modifier.border(
+                                                3.dp,
+                                                MaterialTheme.colorScheme.onSurface,
+                                                CircleShape
+                                            )
+                                        } else {
+                                            Modifier
+                                        }
+                                    ),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                if (isSelected) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.Check,
+                                        contentDescription = null,
+                                        tint = Color(0xFF101418),
+                                        modifier = Modifier.size(16.dp)
+                                    )
+                                }
+                            }
+                        }
                     }
                 }
             }
@@ -128,6 +183,7 @@ fun RenameTagDialog(
     onDelete: () -> Unit
 ) {
     var name by remember(tag.id) { mutableStateOf(tag.name) }
+    val focusManager = LocalFocusManager.current
 
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -139,6 +195,8 @@ fun RenameTagDialog(
                     onValueChange = { if (it.length <= 24) name = it },
                     label = { Text("Etiket adı") },
                     singleLine = true,
+                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
+                    keyboardActions = KeyboardActions(onDone = { focusManager.clearFocus() }),
                     modifier = Modifier.fillMaxWidth()
                 )
                 TextButton(
@@ -183,6 +241,7 @@ fun QuickSalaryDialog(
     var raw by remember { mutableStateOf("") }
     val parsedAmount = remember(raw) { TurkishCurrencyFormatter.parseDialogAmount(raw) }
     val amountInvalid = raw.isNotBlank() && parsedAmount == null
+    val focusManager = LocalFocusManager.current
 
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -208,7 +267,11 @@ fun QuickSalaryDialog(
                     } else {
                         null
                     },
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                    keyboardOptions = KeyboardOptions(
+                        keyboardType = KeyboardType.Decimal,
+                        imeAction = ImeAction.Done
+                    ),
+                    keyboardActions = KeyboardActions(onDone = { focusManager.clearFocus() }),
                     modifier = Modifier.fillMaxWidth()
                 )
             }
@@ -285,7 +348,21 @@ fun EditTransactionBottomSheet(
     var note by remember(transaction.id) { mutableStateOf(transaction.note) }
     val parsedAmount = remember(rawAmount) { TurkishCurrencyFormatter.parseDialogAmount(rawAmount) }
     val amountInvalid = rawAmount.isNotBlank() && parsedAmount == null
+    val colors = YekunTheme.colors
+    val focusManager = LocalFocusManager.current
+    // P-02: düzenleme sheet'i yalnız seçili türün etiketlerini gösterir.
+    val visibleTags = remember(tags, type) { tags.filter { it.kind == type.toTagKind() } }
+    val chipColors = FilterChipDefaults.filterChipColors(
+        selectedContainerColor = colors.chipSelectedBg,
+        selectedLabelColor = colors.chipSelectedFg,
+        selectedLeadingIconColor = colors.chipSelectedFg
+    )
 
+    // U-14: CurrencyConverterSheet'teki çalışan desen birebir uygulanır; klavye açıkken
+    // not alanı ve Kaydet/Sil butonlarına kaydırılarak ulaşılır. ModalBottomSheet'in
+    // varsayılan contentWindowInsets'ı alt sistem çubuğu insetini içerdiğinden burada
+    // ayrıca WindowInsets sıfırlanmaz; navigationBarsPadding + imePadding çift inset
+    // riski mevcut converter deseniyle aynı kabul edilir.
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = sheetState,
@@ -295,6 +372,8 @@ fun EditTransactionBottomSheet(
             modifier = Modifier
                 .fillMaxWidth()
                 .navigationBarsPadding()
+                .imePadding()
+                .verticalScroll(rememberScrollState())
                 .padding(horizontal = 20.dp)
                 .padding(bottom = 24.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp)
@@ -305,16 +384,56 @@ fun EditTransactionBottomSheet(
                 color = MaterialTheme.colorScheme.onSurface
             )
 
-            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            // U-18: seçili tür/etiket çipi chipSelectedBg/Fg + onay ikonu ile belirgin.
+            Row(
+                modifier = Modifier.selectableGroup(),
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
                 FilterChip(
                     selected = type == TransactionType.EXPENSE,
-                    onClick = { type = TransactionType.EXPENSE },
-                    label = { Text("Gider (−)") }
+                    onClick = {
+                        type = TransactionType.EXPENSE
+                        selectedTagId = selectedTagId?.takeIf { id ->
+                            tags.any { it.id == id && it.kind == TransactionType.EXPENSE.toTagKind() }
+                        }
+                    },
+                    label = { Text("Gider (−)") },
+                    colors = chipColors,
+                    leadingIcon = if (type == TransactionType.EXPENSE) {
+                        {
+                            Icon(
+                                imageVector = Icons.Rounded.Check,
+                                contentDescription = null,
+                                modifier = Modifier.size(16.dp)
+                            )
+                        }
+                    } else {
+                        null
+                    },
+                    modifier = Modifier.minimumInteractiveComponentSize()
                 )
                 FilterChip(
                     selected = type == TransactionType.INCOME,
-                    onClick = { type = TransactionType.INCOME },
-                    label = { Text("Gelir (+)") }
+                    onClick = {
+                        type = TransactionType.INCOME
+                        selectedTagId = selectedTagId?.takeIf { id ->
+                            tags.any { it.id == id && it.kind == TransactionType.INCOME.toTagKind() }
+                        }
+                    },
+                    label = { Text("Gelir (+)") },
+                    colors = chipColors,
+                    leadingIcon = if (type == TransactionType.INCOME) {
+                        {
+                            Icon(
+                                imageVector = Icons.Rounded.Check,
+                                contentDescription = null,
+                                modifier = Modifier.size(16.dp)
+                            )
+                        }
+                    } else {
+                        null
+                    },
+                    modifier = Modifier.minimumInteractiveComponentSize()
                 )
             }
 
@@ -331,7 +450,11 @@ fun EditTransactionBottomSheet(
                 } else {
                     null
                 },
-                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                keyboardOptions = KeyboardOptions(
+                    keyboardType = KeyboardType.Decimal,
+                    imeAction = ImeAction.Done
+                ),
+                keyboardActions = KeyboardActions(onDone = { focusManager.clearFocus() }),
                 modifier = Modifier.fillMaxWidth()
             )
 
@@ -341,12 +464,29 @@ fun EditTransactionBottomSheet(
                 color = YekunTheme.colors.mutedText
             )
 
-            LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                items(items = tags, key = { it.id }) { tag ->
+            LazyRow(
+                modifier = Modifier.selectableGroup(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                items(items = visibleTags, key = { it.id }) { tag ->
+                    val selected = selectedTagId == tag.id
                     FilterChip(
-                        selected = selectedTagId == tag.id,
+                        selected = selected,
                         onClick = { selectedTagId = tag.id },
-                        label = { Text(tag.name) }
+                        label = { Text(tag.name) },
+                        colors = chipColors,
+                        leadingIcon = if (selected) {
+                            {
+                                Icon(
+                                    imageVector = Icons.Rounded.Check,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(16.dp)
+                                )
+                            }
+                        } else {
+                            null
+                        },
+                        modifier = Modifier.minimumInteractiveComponentSize()
                     )
                 }
             }
@@ -355,7 +495,13 @@ fun EditTransactionBottomSheet(
                 value = note,
                 onValueChange = { note = it },
                 label = { Text("Not (isteğe bağlı)") },
-                singleLine = true,
+                singleLine = false,
+                maxLines = 3,
+                keyboardOptions = KeyboardOptions(
+                    keyboardType = KeyboardType.Text,
+                    imeAction = ImeAction.Done
+                ),
+                keyboardActions = KeyboardActions(onDone = { focusManager.clearFocus() }),
                 modifier = Modifier.fillMaxWidth()
             )
 

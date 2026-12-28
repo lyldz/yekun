@@ -11,12 +11,14 @@ class BackupValidatorTest {
         name: String = "Market",
         colorHex: Long = 0xFF34D399L,
         isDefault: Boolean = true,
-        sortOrder: Int = 0
+        sortOrder: Int = 0,
+        kind: String = "EXPENSE"
     ) = BackupTagDto(
         name = name,
         colorHex = colorHex,
         isDefault = isDefault,
-        sortOrder = sortOrder
+        sortOrder = sortOrder,
+        kind = kind
     )
 
     private fun validTransaction(
@@ -325,5 +327,25 @@ class BackupValidatorTest {
     fun decodeAndValidate_rejectsPayloadOverTenMegabytes() {
         val result = BackupValidator.decodeAndValidate(" ".repeat(MAX_BACKUP_BYTES + 1))
         assertFailureContains(result, "büyük")
+    }
+
+    @Test
+    fun encodeDecode_roundTripsIncomeTagKind() {
+        val payload = validPayload(
+            tags = listOf(validTag(name = "Maaş", kind = "INCOME", sortOrder = 8))
+        )
+        val decoded = BackupValidator.decodeAndValidate(BackupValidator.encode(payload)).getOrThrow()
+        assertEquals("INCOME", decoded.tags.single().kind)
+        assertEquals("Maaş", decoded.tags.single().name)
+    }
+
+    @Test
+    fun decodeAndValidate_rejectsUnknownTagKind() {
+        val result = BackupValidator.decodeAndValidate(
+            BackupValidator.encode(
+                validPayload(tags = listOf(validTag(name = "Maaş", kind = "TRANSFER")))
+            )
+        )
+        assertFailureContains(result, "etiket türü")
     }
 }
