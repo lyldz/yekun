@@ -237,12 +237,7 @@ class UpdateRepository(
                     if (!temporary.renameTo(target)) {
                         throw UpdateException("Güncelleme dosyası kaydedilemedi.")
                     }
-                    try {
-                        verifyApk(target, release)
-                    } catch (error: Throwable) {
-                        target.delete()
-                        throw error
-                    }
+                    verifyApk(target, release)
                     target
                 } catch (error: Throwable) {
                     temporary.delete()

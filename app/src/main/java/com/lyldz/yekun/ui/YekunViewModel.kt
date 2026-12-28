@@ -38,13 +38,6 @@ class YekunViewModel(
     private val clock: Clock = Clock.systemDefaultZone()
 ) : ViewModel() {
 
-    private val today: LocalDate
-        get() = LocalDate.now(clock)
-    private val currentYearMonth: YearMonth
-        get() = YearMonth.from(today)
-    private val initialMonthKey: String
-        get() = PeriodHelper.monthKeyOf(currentYearMonth)
-
     private val _control = MutableStateFlow(
         LocalDate.now(clock).let { date ->
             LocalUiControl(
