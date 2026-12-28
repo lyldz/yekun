@@ -1,56 +1,334 @@
 name: Release
 
+# Notlar:
+# - v100.02 (2026-12-24) release koşusu "Test and assemble release" adımında başarısız oldu
+#   (run 51599874467; log erişimi 403 olduğu için kök neden doğrulanamadı) ve asset'ler
+#   workflow dışında elle yüklendi. Bu nedenle build/publish ayrıldı, test/lint raporları
+#   başarısızlıkta da artefakt olarak saklanır ve doğrulamalar sıkılaştırıldı.
+# - Başarısız bir koşu için GitHub Actions'ta "Re-run failed jobs" kullanın. Yayınlanmış bir
+#   tag/release'i silip yeniden push etmeyin; düzeltme için gh release edit/upload kullanın
+#   veya yeni bir sürüm etiketi çıkarın.
+# - Yayın yalnız main'deki commit'lerden yapılabilir: tag commit'i origin/main'in atası
+#   değilse veya tag ↔ versionName/versionCode uyuşmazsa build job'ı hiç başlamadan durur.
+
 on:
   push:
     tags:
       - "v*"
 
+# Workflow genelinde yalnız okuma; contents: write yalnız publish job'ına verilir.
 permissions:
-  contents: write
+  contents: read
+
+# Aynı tag için eşzamanlı yayını engelle; çalışan bir release'i asla iptal etme.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: false
+
+env:
+  # v100.02–v100.05 release'leriyle aynı imza sertifikası (apksigner --print-certs).
+  EXPECTED_CERT_SHA256: "5844d4025d309977568db52be686ef3e2dab42ec4b9c199371844f87c651c493"
+  # Sabit build-tools: runner imajı güncellenince apksigner sürümü değişmesin.
+  BUILD_TOOLS_VERSION: "35.0.0"
 
 jobs:
-  release:
+  build:
+    name: Doğrula, test et ve imzalı release derle
     runs-on: ubuntu-latest
+    timeout-minutes: 30
     steps:
-      - uses: actions/checkout@v4
+      - name: Depoyu çek (tam geçmiş + tag)
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
 
-      - uses: actions/setup-java@v4
+      - name: JDK 17 kur
+        uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
         with:
           distribution: temurin
           java-version: "17"
 
-      - uses: gradle/actions/setup-gradle@v4
+      - name: Gradle'ı hazırla
+        uses: gradle/actions/setup-gradle@0723195856401067f7a2779048b490ace7a47d7c # v5.0.2
 
-      - name: Decode keystore
+      - name: Tag ↔ sürüm ve tag-in-main doğrula
+        id: meta
+        run: |
+          set -euo pipefail
+          TAG="${GITHUB_REF_NAME}"
+
+          if [[ ! "$TAG" =~ ^v[0-9]+(\.[0-9]+)+$ ]]; then
+            echo "::error::Tag '${TAG}' beklenen 'v<sayı>.<sayı>' biçiminde değil (ör. v100.06)." >&2
+            exit 1
+          fi
+
+          META="$(python3 - <<'PY'
+          import re
+          import sys
+          from pathlib import Path
+
+          text = Path("app/build.gradle.kts").read_text(encoding="utf-8")
+          m_name = re.search(r'^\s*versionName\s*=\s*"([^"]+)"', text, re.M)
+          m_code = re.search(r'^\s*versionCode\s*=\s*(\d+)', text, re.M)
+          if not m_name or not m_code:
+              sys.exit("versionName/versionCode app/build.gradle.kts içinde bulunamadı")
+          name = m_name.group(1)
+          try:
+              parts = [int(p) for p in name.split(".")]
+          except ValueError:
+              sys.exit(f"versionName sayısal değil: {name}")
+          expected = 0
+          for part in parts:
+              expected = expected * 100 + part
+          print(name, m_code.group(1), expected)
+          PY
+          )"
+          read -r VERSION_NAME VERSION_CODE EXPECTED_CODE <<< "$META"
+
+          if [ "v${VERSION_NAME}" != "$TAG" ]; then
+            echo "::error::Tag '${TAG}' ile app/build.gradle.kts versionName '${VERSION_NAME}' uyuşmuyor (beklenen tag: v${VERSION_NAME})." >&2
+            exit 1
+          fi
+          if [ "$VERSION_CODE" != "$EXPECTED_CODE" ]; then
+            echo "::error::versionCode ${VERSION_CODE}, versionName '${VERSION_NAME}' için beklenen ${EXPECTED_CODE} değil (kural: versionName parçaları * 100 + parça)." >&2
+            exit 1
+          fi
+
+          TAG_COMMIT="$(git rev-parse --verify "${GITHUB_SHA}^{commit}")"
+          HEAD_COMMIT="$(git rev-parse --verify "HEAD^{commit}")"
+          if [ "$TAG_COMMIT" != "$HEAD_COMMIT" ]; then
+            echo "::error::Checkout HEAD (${HEAD_COMMIT}) tag commit'iyle (${TAG_COMMIT}) uyuşmuyor." >&2
+            exit 1
+          fi
+          git fetch --no-tags origin "+refs/heads/main:refs/remotes/origin/main"
+          if ! git merge-base --is-ancestor "$TAG_COMMIT" origin/main; then
+            echo "::error::Tag '${TAG}' commit'i (${TAG_COMMIT}) origin/main'in atası değil; release yalnız main'deki commit'lerden yapılabilir." >&2
+            exit 1
+          fi
+
+          echo "Doğrulandı: tag ${TAG} ↔ versionName ${VERSION_NAME} ↔ versionCode ${VERSION_CODE}; commit ${TAG_COMMIT} origin/main'in atası."
+          echo "version_name=${VERSION_NAME}" >> "$GITHUB_OUTPUT"
+
+      - name: Keystore secret'larını erken doğrula
+        env:
+          KEYSTORE_B64: ${{ secrets.KEYSTORE_B64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+        run: |
+          set -euo pipefail
+          missing=0
+          for name in KEYSTORE_B64 KEYSTORE_PASSWORD KEY_ALIAS KEY_PASSWORD; do
+            if [ -z "${!name:-}" ]; then
+              echo "::error::${name} secret'ı tanımlı değil veya boş; imzalı release üretilemez." >&2
+              missing=1
+            fi
+          done
+          if [ "$missing" -ne 0 ]; then
+            exit 1
+          fi
+          echo "4 keystore secret'ı da tanımlı."
+
+      - name: Keystore'u çöz
         env:
           KEYSTORE_B64: ${{ secrets.KEYSTORE_B64 }}
         run: |
-          if [ -z "$KEYSTORE_B64" ]; then
-            echo "KEYSTORE_B64 secret is empty" >&2
-            exit 1
-          fi
+          set -euo pipefail
           umask 077
           printf '%s' "$KEYSTORE_B64" | base64 -d > "$RUNNER_TEMP/release.jks"
+          test -s "$RUNNER_TEMP/release.jks"
+          echo "Keystore çözüldü: $RUNNER_TEMP/release.jks"
 
-      - name: Test and assemble release
+      - name: Türkçe release notlarını hazırla
+        env:
+          VERSION_NAME: ${{ steps.meta.outputs.version_name }}
+        run: |
+          set -euo pipefail
+          OUT="release-body.md"
+          rm -f "$OUT"
+
+          # release-notes.md yalnız bir başlığında (# / ##) güncel sürüm geçiyorsa kullanılır;
+          # aksi hâlde (bayat dosya) CHANGELOG.md'deki sürüm bloğuna düşülür.
+          ESCAPED_VERSION="${VERSION_NAME//./\\.}"
+          if [ -f release-notes.md ] && [ -s release-notes.md ] && grep -qE "^#{1,2}[[:space:]].*v?${ESCAPED_VERSION}([^0-9.]|$)" release-notes.md; then
+            cat release-notes.md > "$OUT"
+            echo "Release notları release-notes.md dosyasından alındı."
+          else
+            if [ -f CHANGELOG.md ]; then
+              python3 - "$VERSION_NAME" > "$OUT" <<'PY' || true
+          import re
+          import sys
+          from pathlib import Path
+
+          version = sys.argv[1]
+          lines = Path("CHANGELOG.md").read_text(encoding="utf-8").splitlines()
+          start = None
+          for index, line in enumerate(lines):
+              match = re.match(r"^##\s+\[([^\]]+)\](.*)$", line)
+              if not match:
+                  continue
+              label = match.group(1).strip()
+              if label == version or re.search(rf"(?<![0-9])v?{re.escape(version)}(?![0-9])", line):
+                  start = index + 1
+                  break
+          if start is None:
+              sys.exit(2)
+          end = len(lines)
+          for index in range(start, len(lines)):
+              if re.match(r"^##\s+", lines[index]):
+                  end = index
+                  break
+          block = "\n".join(lines[start:end]).strip()
+          if not block:
+              sys.exit(3)
+          print(block)
+          PY
+            fi
+            if [ ! -s "$OUT" ]; then
+              rm -f "$OUT"
+              echo "::error::Türkçe release notu bulunamadı: release-notes.md sürüm ${VERSION_NAME} için güncel değil ve CHANGELOG.md içinde [${VERSION_NAME}] (veya v${VERSION_NAME}) bloğu yok. Tag öncesi release-notes.md dosyasını güncelleyin veya CHANGELOG.md'ye [${VERSION_NAME}] başlığı ekleyin." >&2
+              exit 1
+            fi
+            echo "Release notları CHANGELOG.md [${VERSION_NAME}] bloğundan alındı."
+          fi
+          test -s "$OUT"
+
+          PREV_TAG="$(git describe --tags --abbrev=0 "${GITHUB_REF_NAME}^" 2>/dev/null || true)"
+          if [ -n "$PREV_TAG" ]; then
+            {
+              printf '\n\n---\n\n'
+              printf '**Tam değişiklik listesi:** [`%s...%s`](https://github.com/%s/compare/%s...%s)\n' \
+                "$PREV_TAG" "$GITHUB_REF_NAME" "$GITHUB_REPOSITORY" "$PREV_TAG" "$GITHUB_REF_NAME"
+            } >> "$OUT"
+          fi
+          echo "release-body.md hazır ($(wc -c < "$OUT") bayt)."
+
+      - name: Test, lint ve imzalı release derle
         env:
           KEYSTORE_FILE: ${{ runner.temp }}/release.jks
           KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
           KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
           KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
-        run: ./gradlew testDebugUnitTest assembleRelease
+        run: ./gradlew testDebugUnitTest lintDebug assembleRelease --stacktrace
 
-      - name: Verify and rename release APK
+      - name: İmza, sertifika, checksum ve artefaktı doğrula
         run: |
-          APKSIGNER=$(find "${ANDROID_HOME:?}/build-tools" -type f -name apksigner | sort -V | tail -n 1)
-          "$APKSIGNER" verify --print-certs app/build/outputs/apk/release/app-release.apk
-          cp app/build/outputs/apk/release/app-release.apk "yekun-${GITHUB_REF_NAME}-release.apk"
-          sha256sum "yekun-${GITHUB_REF_NAME}-release.apk" > "yekun-${GITHUB_REF_NAME}-release.apk.sha256"
+          set -euo pipefail
+          APK_DIR="app/build/outputs/apk/release"
+          SIGNED="$APK_DIR/app-release.apk"
+          UNSIGNED="$APK_DIR/app-release-unsigned.apk"
 
-      - name: Publish release
-        uses: softprops/action-gh-release@v2
+          if [ -e "$UNSIGNED" ] || [ ! -s "$SIGNED" ]; then
+            echo "::error::İmzalı app-release.apk bulunamadı veya imzasız app-release-unsigned.apk hâlâ mevcut." >&2
+            ls -la "$APK_DIR" || true
+            exit 1
+          fi
+          echo "İmzalı release APK: $(ls -lh "$SIGNED")"
+
+          ANDROID_SDK="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-}}"
+          if [ -z "$ANDROID_SDK" ]; then
+            echo "::error::ANDROID_HOME/ANDROID_SDK_ROOT tanımlı değil; apksigner bulunamıyor." >&2
+            exit 1
+          fi
+          APKSIGNER="${ANDROID_SDK}/build-tools/${BUILD_TOOLS_VERSION}/apksigner"
+          if [ ! -x "$APKSIGNER" ]; then
+            echo "::error::Sabit apksigner bulunamadı: ${APKSIGNER} (build-tools ${BUILD_TOOLS_VERSION}). Runner'daki mevcut sürümler:" >&2
+            ls -la "${ANDROID_SDK}/build-tools" || true
+            exit 1
+          fi
+          echo "apksigner: $("$APKSIGNER" --version)"
+
+          VERIFY_OUTPUT="$("$APKSIGNER" verify --print-certs "$SIGNED")"
+          printf '%s\n' "$VERIFY_OUTPUT"
+
+          SIGNER_COUNT="$(printf '%s\n' "$VERIFY_OUTPUT" | sed -nE 's/^Number of signers: ([0-9]+)$/\1/p' | head -n1)"
+          if [ "${SIGNER_COUNT:-0}" != "1" ]; then
+            echo "::error::APK tek imzalayan olmalı; bulunan imzalayan sayısı: ${SIGNER_COUNT:-okunamadı}." >&2
+            exit 1
+          fi
+
+          ACTUAL_CERT_SHA256="$(printf '%s\n' "$VERIFY_OUTPUT" | sed -nE 's/^Signer #1 certificate SHA-256 digest:[[:space:]]*([0-9a-fA-F]{64}).*/\1/p' | head -n1 | tr '[:upper:]' '[:lower:]')"
+          if [ -z "$ACTUAL_CERT_SHA256" ]; then
+            echo "::error::Signer #1 sertifika SHA-256 özeti okunamadı." >&2
+            exit 1
+          fi
+          if [ "$ACTUAL_CERT_SHA256" != "$EXPECTED_CERT_SHA256" ]; then
+            echo "::error::Release sertifikası beklenenle uyuşmuyor. Beklenen: ${EXPECTED_CERT_SHA256}; bulunan: ${ACTUAL_CERT_SHA256}" >&2
+            exit 1
+          fi
+          echo "İmza ve sertifika doğrulandı: ${ACTUAL_CERT_SHA256}"
+
+          APK_NAME="yekun-${GITHUB_REF_NAME}-release.apk"
+          SHA_NAME="${APK_NAME}.sha256"
+          cp "$SIGNED" "$APK_NAME"
+          sha256sum "$APK_NAME" > "$SHA_NAME"
+          sha256sum -c "$SHA_NAME"
+          ls -lh "$APK_NAME" "$SHA_NAME"
+
+      - name: Release paketini yükle
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          generate_release_notes: true
-          files: |
+          name: yekun-release-${{ github.ref_name }}
+          path: |
             yekun-${{ github.ref_name }}-release.apk
             yekun-${{ github.ref_name }}-release.apk.sha256
+            release-body.md
+          if-no-files-found: error
+          retention-days: 7
+
+      - name: Test ve lint raporlarını yükle
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: yekun-release-reports-${{ github.ref_name }}
+          path: |
+            app/build/reports/tests/testDebugUnitTest
+            app/build/test-results/testDebugUnitTest
+            app/build/reports/lint-results-debug.*
+          if-no-files-found: ignore
+          retention-days: 7
+
+      - name: Keystore'u temizle
+        if: always()
+        run: rm -f "$RUNNER_TEMP/release.jks"
+
+  publish:
+    name: GitHub Release yayınla
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    # Yazma izni yalnız bu job'a ve yalnız yayın adımına verilir; build job'ı read-only'dir.
+    permissions:
+      contents: write
+    steps:
+      - name: Release paketini indir
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: yekun-release-${{ github.ref_name }}
+          path: dist
+
+      - name: Checksum'ı doğrula ve release'i yayınla
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          cd dist
+          APK="yekun-${GITHUB_REF_NAME}-release.apk"
+          SHA="${APK}.sha256"
+          test -s "$APK"
+          test -s "$SHA"
+          test -s release-body.md
+          sha256sum -c "$SHA"
+
+          if gh release view "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            echo "::error::${GITHUB_REF_NAME} için release zaten mevcut; otomatik yayın üzerine yazmaz. Mevcut release'i doğrulayın veya gerekirse gh release upload/delete ile elle yönetin." >&2
+            exit 1
+          fi
+
+          gh release create "$GITHUB_REF_NAME" "$APK" "$SHA" \
+            --repo "$GITHUB_REPOSITORY" \
+            --title "Yekün ${GITHUB_REF_NAME}" \
+            --notes-file release-body.md \
+            --latest \
+            --verify-tag
