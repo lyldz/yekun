@@ -291,11 +291,14 @@ private fun YekunAppContent(
                 )
                 is YekunUiEffect.LaunchSafSave -> {
                     val pendingFile = withContext(Dispatchers.IO) {
-                        runCatching {
-                            File(context.cacheDir, "pending_saf_backup.json").apply {
-                                writeText(effect.jsonContent, Charsets.UTF_8)
-                            }
-                        }.getOrNull()
+                        val file = File(context.cacheDir, "pending_saf_backup.json")
+                        try {
+                            file.writeText(effect.jsonContent, Charsets.UTF_8)
+                            file
+                        } catch (e: Exception) {
+                            file.delete()
+                            null
+                        }
                     }
                     if (pendingFile == null) {
                         scope.launch {

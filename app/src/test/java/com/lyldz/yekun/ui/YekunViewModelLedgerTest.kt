@@ -132,6 +132,21 @@ class YekunViewModelLedgerTest {
     }
 
     @Test
+    fun submitIncomeWithoutExplicitTag_usesResolvedFirstTag() = runBlocking {
+        val viewModel = viewModel()
+        viewModel.await { it.isReady && it.tags.isNotEmpty() }
+
+        viewModel.onEvent(YekunUiEvent.InputTypeChanged(TransactionType.INCOME))
+        viewModel.submit("100")
+        viewModel.await { it.totalTransactionCount == 1 }
+
+        val tx = database.yekunDao().getAllTransactionsOnce().single()
+        assertEquals("INCOME", tx.type)
+        assertEquals(10000L, tx.amountKurus)
+        assertEquals("Market", tx.tagName)
+    }
+
+    @Test
     fun updateTransaction_changesTypeAmountTagAndNote() = runBlocking {
         val viewModel = viewModel()
         viewModel.await { it.isReady && it.tags.size == DefaultTags.list.size }

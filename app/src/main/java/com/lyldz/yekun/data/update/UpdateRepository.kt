@@ -231,12 +231,17 @@ class UpdateRepository(
                     if (actualSha != expectedSha) {
                         throw UpdateException("İndirme doğrulanamadı (SHA-256 uyuşmuyor).")
                     }
-                    verifyApk(temporary, release)
                     if (target.exists() && !target.delete()) {
                         throw UpdateException("Eski güncelleme dosyası silinemedi.")
                     }
                     if (!temporary.renameTo(target)) {
                         throw UpdateException("Güncelleme dosyası kaydedilemedi.")
+                    }
+                    try {
+                        verifyApk(target, release)
+                    } catch (error: Throwable) {
+                        target.delete()
+                        throw error
                     }
                     target
                 } catch (error: Throwable) {

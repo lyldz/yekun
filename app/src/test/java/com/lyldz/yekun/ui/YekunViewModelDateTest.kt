@@ -104,10 +104,9 @@ class YekunViewModelDateTest {
         viewModel.onEvent(YekunUiEvent.InputTypeChanged(com.lyldz.yekun.domain.TransactionType.EXPENSE))
         "10".forEach { viewModel.onEvent(YekunUiEvent.DigitPressed(it)) }
         viewModel.onEvent(YekunUiEvent.SubmitTransaction)
+        viewModel.await { it.totalTransactionCount == 1 }
 
-        val tx = withTimeout(10_000) {
-            database.yekunDao().getAllTransactionsOnce().first()
-        }
+        val tx = database.yekunDao().getAllTransactionsOnce().single()
         assertEquals(clock.millis(), tx.timestampMillis)
     }
 

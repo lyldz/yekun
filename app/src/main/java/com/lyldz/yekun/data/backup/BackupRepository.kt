@@ -131,7 +131,7 @@ class BackupRepository(
                 dao.findTagByName(normalizedName)?.id ?: 0L
             }
             if (resolvedId > 0L) {
-                nameToTagId[normalizedName.lowercase()] = resolvedId
+                nameToTagId[normalizedName.lowercase(Locale.ROOT)] = resolvedId
             }
         }
 
@@ -142,7 +142,7 @@ class BackupRepository(
                 uuid = dto.uuid.trim(),
                 type = dto.type.uppercase(Locale.ROOT),
                 amountKurus = dto.amountKurus,
-                tagId = nameToTagId[rawTagName.lowercase()],
+                tagId = nameToTagId[rawTagName.lowercase(Locale.ROOT)],
                 tagName = rawTagName.ifBlank { "Diğer" },
                 note = dto.note,
                 timestampMillis = dto.timestampMillis,
@@ -165,7 +165,7 @@ class BackupRepository(
         val existingTags = dao.getAllTagsOnce()
         val nameToTagId = mutableMapOf<String, Long>()
         existingTags.forEach { tag ->
-            nameToTagId[tag.name.trim().lowercase()] = tag.id
+            nameToTagId[tag.name.trim().lowercase(Locale.ROOT)] = tag.id
         }
 
         val existingTransactions = dao.getAllTransactionsOnce()
@@ -174,7 +174,7 @@ class BackupRepository(
             TransactionFingerprint(
                 timestampMillis = tx.timestampMillis,
                 amountKurus = tx.amountKurus,
-                tagName = tx.tagName.trim().lowercase(),
+                tagName = tx.tagName.trim().lowercase(Locale.ROOT),
                 type = tx.type.uppercase(Locale.ROOT)
             )
         }.toMutableSet()
@@ -184,7 +184,7 @@ class BackupRepository(
         payload.tags.forEach { tag ->
             val normalizedName = tag.name.trim()
             if (normalizedName.isEmpty()) return@forEach
-            val key = normalizedName.lowercase()
+            val key = normalizedName.lowercase(Locale.ROOT)
             if (key in nameToTagId) return@forEach
 
             val insertedId = dao.insertTag(
@@ -216,7 +216,7 @@ class BackupRepository(
             val fingerprint = TransactionFingerprint(
                 timestampMillis = dto.timestampMillis,
                 amountKurus = dto.amountKurus,
-                tagName = rawTagName.lowercase(),
+                tagName = rawTagName.lowercase(Locale.ROOT),
                 type = dto.type.uppercase(Locale.ROOT)
             )
             if (uuid in existingUuids || fingerprint in existingFingerprints) {
@@ -224,7 +224,7 @@ class BackupRepository(
                 return@forEach
             }
 
-            val key = rawTagName.lowercase()
+            val key = rawTagName.lowercase(Locale.ROOT)
             val tagId = nameToTagId[key]
             entities.add(
                 TransactionEntity(
@@ -257,12 +257,9 @@ class BackupRepository(
     }
 
     private suspend fun applySettingsFromPayload(payload: YekunBackupPayload) {
-        val currency = when (payload.currencyCode.uppercase(Locale.ROOT)) {
-            "USD" -> CurrencyOption.USD
-            "EUR" -> CurrencyOption.EUR
-            "GBP" -> CurrencyOption.GBP
-            else -> CurrencyOption.TRY
-        }
+        val normalizedCurrency = payload.currencyCode.uppercase(Locale.ROOT)
+        val currency = CurrencyOption.entries.firstOrNull { it.name == normalizedCurrency }
+            ?: CurrencyOption.TRY
         settingsDataStore.setCurrency(currency)
         val normalizedTheme = payload.themeMode.uppercase(Locale.ROOT)
         AppThemeMode.entries.firstOrNull { it.name == normalizedTheme }?.let { mode ->

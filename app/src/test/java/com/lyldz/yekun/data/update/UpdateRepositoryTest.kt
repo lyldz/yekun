@@ -330,6 +330,26 @@ class UpdateRepositoryTest {
     }
 
     @Test
+    fun downloadApk_verifiesRenamedApkPath() = runBlocking {
+        val apkBytes = "fake-apk".toByteArray()
+        val release = releaseFor(apkBytes)
+        var verifiedPath: String? = null
+        val repo = repositoryForDownload(
+            release = release,
+            apkBytes = apkBytes,
+            verifyApk = { file, _ -> verifiedPath = file.absolutePath }
+        )
+
+        val result = repo.downloadApk(release)
+
+        assertTrue(result.isSuccess)
+        assertNotNull(verifiedPath)
+        assertTrue(verifiedPath!!.endsWith(".apk"))
+        assertFalse(verifiedPath!!.endsWith(".part"))
+        assertEquals(File(updatesDir, release.apkFileName).absolutePath, verifiedPath)
+    }
+
+    @Test
     fun downloadApk_packageVerificationFailureDeletesFiles() = runBlocking {
         val apkBytes = "fake-apk".toByteArray()
         val release = releaseFor(apkBytes)

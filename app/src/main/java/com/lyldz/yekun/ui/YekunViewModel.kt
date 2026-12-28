@@ -46,7 +46,12 @@ class YekunViewModel(
         get() = PeriodHelper.monthKeyOf(currentYearMonth)
 
     private val _control = MutableStateFlow(
-        LocalUiControl(selectedMonthKey = initialMonthKey, currentDate = LocalDate.now(clock))
+        LocalDate.now(clock).let { date ->
+            LocalUiControl(
+                selectedMonthKey = PeriodHelper.monthKeyOf(date),
+                currentDate = date
+            )
+        }
     )
 
     private val _effects = Channel<YekunUiEffect>(Channel.BUFFERED)
@@ -266,12 +271,17 @@ class YekunViewModel(
         }
     }
 
-    private fun initialState(): YekunUiState = YekunUiState(
-        today = today,
-        selectedMonthKey = initialMonthKey,
-        activeMonthPillLabel = PeriodHelper.activeMonthPillLabel(initialMonthKey, today),
-        lastTwelveMonthKeys = PeriodHelper.lastTwelveMonthKeys(currentYearMonth)
-    )
+    private fun initialState(): YekunUiState {
+        val now = LocalDate.now(clock)
+        val month = YearMonth.from(now)
+        val monthKey = PeriodHelper.monthKeyOf(month)
+        return YekunUiState(
+            today = now,
+            selectedMonthKey = monthKey,
+            activeMonthPillLabel = PeriodHelper.activeMonthPillLabel(monthKey, now),
+            lastTwelveMonthKeys = PeriodHelper.lastTwelveMonthKeys(month)
+        )
+    }
 
     private fun submitCurrentTransaction() {
         val control = _control.value
@@ -286,11 +296,7 @@ class YekunViewModel(
         val selectedTag = control.selectedTagId?.let { id ->
             snapshot.tags.firstOrNull { it.id == id }
         }
-        val chosenTag = if (control.inputType == TransactionType.INCOME) {
-            selectedTag
-        } else {
-            selectedTag ?: snapshot.tags.firstOrNull()
-        }
+        val chosenTag = selectedTag ?: snapshot.tags.firstOrNull()
 
         viewModelScope.launch {
             repository.addTransaction(
@@ -464,12 +470,13 @@ class YekunViewModel(
 
     private fun exportCsv() {
         val snapshot = state.value
+        val selectedMonthKey = _control.value.selectedMonthKey
         viewModelScope.launch {
             val csv = repository.exportCsv(
                 currencySymbol = snapshot.settings.currency.symbol,
                 transactionsOverride = null
             )
-            val fileName = "yekun_kasa_${snapshot.selectedMonthKey}.csv"
+            val fileName = "yekun_kasa_${selectedMonthKey}.csv"
             emitEffect(YekunUiEffect.ShareCsv(fileName = fileName, content = csv))
         }
     }
@@ -479,10 +486,11 @@ class YekunViewModel(
             repository.resetAllData()
             backupController.reset()
             currencyConverterController.close()
+            val now = LocalDate.now(clock)
             _control.update {
                 LocalUiControl(
-                    selectedMonthKey = initialMonthKey,
-                    currentDate = LocalDate.now(clock),
+                    selectedMonthKey = PeriodHelper.monthKeyOf(now),
+                    currentDate = now,
                     pulseTick = it.pulseTick + 1
                 )
             }
