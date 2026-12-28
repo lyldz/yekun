@@ -8,10 +8,20 @@ import androidx.activity.enableEdgeToEdge
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.lyldz.yekun.ui.YekunApp
 import com.lyldz.yekun.ui.YekunViewModel
+import com.lyldz.yekun.data.SettingsDataStore
+import com.lyldz.yekun.domain.AppThemeMode
 
 class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
+        val windowTheme = SettingsDataStore.resolveWindowThemeMode(this)
+        setTheme(
+            if (windowTheme == AppThemeMode.BUCKWHEAT_LIGHT) {
+                R.style.Theme_Yekun_Light
+            } else {
+                R.style.Theme_Yekun
+            }
+        )
         enableEdgeToEdge()
         super.onCreate(savedInstanceState)
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {

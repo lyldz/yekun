@@ -59,6 +59,8 @@ data class YekunUiState(
     val dayGroups: List<DayGroup> = emptyList(),
     val reportTagBreakdown: List<TagBreakdown> = emptyList(),
     val reportPeriodTransactions: List<Transaction> = emptyList(),
+    val reportSummary: MonthSummary = MonthSummary("", 0L, 0L, 0),
+    val reportBalanceStatus: BalanceStatus = BalanceStatus.HEALTHY,
     val totalTransactionCount: Int = 0,
     val showQuickStartHint: Boolean = false,
     val showReportSheet: Boolean = false,
@@ -153,6 +155,7 @@ sealed interface YekunUiEvent {
     data class SetReleaseNotesDialogVisible(val visible: Boolean) : YekunUiEvent
 
     data object RequestExportCsv : YekunUiEvent
+    data object RequestExportReportCsv : YekunUiEvent
     data object ResetAllData : YekunUiEvent
 
     data object RequestSafBackupSave : YekunUiEvent

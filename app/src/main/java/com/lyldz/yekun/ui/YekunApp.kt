@@ -22,15 +22,20 @@ import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Snackbar
 import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.SnackbarResult
+import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
@@ -52,6 +57,7 @@ import androidx.lifecycle.compose.LifecycleResumeEffect
 import com.lyldz.yekun.data.backup.DriveAuthManager
 import com.lyldz.yekun.data.backup.DriveAuthManager.DriveAuthOutcome
 import com.lyldz.yekun.data.backup.MAX_BACKUP_BYTES
+import com.lyldz.yekun.data.SettingsDataStore
 import com.lyldz.yekun.domain.DataPortability
 import com.lyldz.yekun.domain.LedgerCalculator
 import com.lyldz.yekun.domain.PeriodHelper
@@ -87,16 +93,45 @@ fun YekunApp(
     modifier: Modifier = Modifier
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
+    val context = LocalContext.current
+    val loadingThemeMode = remember { SettingsDataStore.resolveWindowThemeMode(context) }
     LifecycleResumeEffect(viewModel) {
         viewModel.onEvent(YekunUiEvent.RefreshClock)
         onPauseOrDispose { }
     }
-    YekunAppTheme(themeMode = state.settings.themeMode) {
-        YekunAppContent(
-            state = state,
-            viewModel = viewModel,
-            modifier = modifier
-        )
+    val themeMode = if (state.isReady) state.settings.themeMode else loadingThemeMode
+    YekunAppTheme(themeMode = themeMode) {
+        if (state.isReady) {
+            YekunAppContent(
+                state = state,
+                viewModel = viewModel,
+                modifier = modifier
+            )
+        } else {
+            YekunLoadingScreen(modifier = modifier)
+        }
+    }
+}
+
+@Composable
+private fun YekunLoadingScreen(modifier: Modifier = Modifier) {
+    Box(
+        modifier = modifier
+            .fillMaxSize()
+            .background(YekunTheme.colors.canvasBackground),
+        contentAlignment = Alignment.Center
+    ) {
+        Column(
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            CircularProgressIndicator(color = MaterialTheme.colorScheme.primary)
+            Text(
+                text = "Yükleniyor…",
+                style = MaterialTheme.typography.bodyMedium,
+                color = YekunTheme.colors.mutedText
+            )
+        }
     }
 }
 

@@ -1,6 +1,7 @@
 package com.lyldz.yekun.data
 
 import android.content.Context
+import android.content.res.Configuration
 import androidx.datastore.core.DataStore
 import androidx.datastore.core.handlers.ReplaceFileCorruptionHandler
 import androidx.datastore.preferences.core.Preferences
@@ -57,6 +58,7 @@ class SettingsDataStore(private val context: Context) {
         context.settingsDataStore.edit { prefs ->
             prefs[Keys.THEME_MODE] = mode.name
         }
+        writeWindowThemeMirror(context, mode)
     }
 
     suspend fun setGlowEnabled(enabled: Boolean) {
@@ -80,6 +82,36 @@ class SettingsDataStore(private val context: Context) {
     suspend fun setQuickStartDismissed(dismissed: Boolean) {
         context.settingsDataStore.edit { prefs ->
             prefs[Keys.QUICK_START_DISMISSED] = dismissed
+        }
+    }
+
+    companion object {
+        private const val UI_PREFS_NAME = "yekun_ui_prefs"
+        private const val KEY_THEME_MODE = "theme_mode"
+
+        /**
+         * Synchronous mirror of the selected theme so the Activity can pick the
+         * correct window background before Compose/DataStore are ready.
+         */
+        fun resolveWindowThemeMode(context: Context): AppThemeMode {
+            val saved = context.getSharedPreferences(UI_PREFS_NAME, Context.MODE_PRIVATE)
+                .getString(KEY_THEME_MODE, null)
+                ?.let { name -> AppThemeMode.entries.firstOrNull { it.name == name } }
+            val systemDark = (context.resources.configuration.uiMode and
+                Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES
+            return when (saved) {
+                AppThemeMode.BUCKWHEAT_LIGHT -> AppThemeMode.BUCKWHEAT_LIGHT
+                AppThemeMode.SYSTEM_DYNAMIC ->
+                    if (systemDark) AppThemeMode.OLED_DARK else AppThemeMode.BUCKWHEAT_LIGHT
+                else -> AppThemeMode.OLED_DARK
+            }
+        }
+
+        private fun writeWindowThemeMirror(context: Context, mode: AppThemeMode) {
+            context.getSharedPreferences(UI_PREFS_NAME, Context.MODE_PRIVATE)
+                .edit()
+                .putString(KEY_THEME_MODE, mode.name)
+                .apply()
         }
     }
 }

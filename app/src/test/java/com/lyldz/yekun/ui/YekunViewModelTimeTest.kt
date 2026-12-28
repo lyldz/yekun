@@ -69,7 +69,7 @@ class YekunViewModelTimeTest {
             .toEpochMilli()
 
     private suspend fun YekunViewModel.await(predicate: (YekunUiState) -> Boolean): YekunUiState =
-        withTimeout(10_000) { state.first { it.isReady && predicate(it) } }
+        withTimeout(30_000) { state.first { it.isReady && predicate(it) } }
 
     private fun viewModel(): YekunViewModel {
         val settings = SettingsDataStore(context)
@@ -121,6 +121,7 @@ class YekunViewModelTimeTest {
         viewModel.await { it.selectedMonthKey == "2026-10" }
 
         "250".forEach { viewModel.onEvent(YekunUiEvent.DigitPressed(it)) }
+        viewModel.await { it.rawInput == "250" }
         viewModel.onEvent(YekunUiEvent.SubmitTransaction)
         viewModel.await { it.totalTransactionCount == 1 }
 

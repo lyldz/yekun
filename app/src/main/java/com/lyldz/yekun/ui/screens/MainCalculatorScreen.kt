@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -20,6 +21,8 @@ import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Settings
@@ -74,37 +77,137 @@ fun MainCalculatorScreen(
     val hasValidAmount = remember(state.rawInput) {
         TurkishCurrencyFormatter.parseToKurus(state.rawInput) > 0L
     }
+    val keypadMinHeight = 48.dp * 4 + 10.dp * 3
+    val cardShape = RoundedCornerShape(bottomStart = 32.dp, bottomEnd = 32.dp)
 
-    Column(
+    BoxWithConstraints(
         modifier = modifier
             .fillMaxSize()
             .background(colors.canvasBackground)
     ) {
-        TopBalanceCard(
-            state = state,
-            onEvent = onEvent,
-            onOpenHistory = onOpenHistory,
-            modifier = Modifier.fillMaxWidth()
-        )
-        UpdateBanner(
-            state = state.update,
-            onDetails = { onEvent(YekunUiEvent.SetReleaseNotesDialogVisible(true)) },
-            onDismiss = { onEvent(YekunUiEvent.DismissUpdateBanner) }
-        )
-        CalculatorKeypad(
-            inputType = state.inputType,
-            hasValidAmount = hasValidAmount,
-            hapticsEnabled = state.settings.hapticsEnabled,
-            onDigit = { digit -> onEvent(YekunUiEvent.DigitPressed(digit)) },
-            onComma = { onEvent(YekunUiEvent.CommaPressed) },
-            onBackspace = { onEvent(YekunUiEvent.BackspacePressed) },
-            onClearAll = { onEvent(YekunUiEvent.ClearInput) },
-            onConfirm = { onEvent(YekunUiEvent.SubmitTransaction) },
-            modifier = Modifier
-                .weight(1f)
-                .navigationBarsPadding()
-                .padding(horizontal = 12.dp, vertical = 12.dp)
-        )
+        val fontScale = LocalDensity.current.fontScale
+        val landscape = maxWidth > maxHeight * 1.15f
+        val compactPortrait = !landscape && (maxHeight < 780.dp || fontScale > 1.3f)
+
+        when {
+            landscape -> {
+                Row(modifier = Modifier.fillMaxSize()) {
+                    Column(
+                        modifier = Modifier
+                            .weight(1f)
+                            .fillMaxHeight()
+                            .verticalScroll(rememberScrollState())
+                    ) {
+                        UpdateBanner(
+                            state = state.update,
+                            onDetails = { onEvent(YekunUiEvent.SetReleaseNotesDialogVisible(true)) },
+                            onDismiss = { onEvent(YekunUiEvent.DismissUpdateBanner) }
+                        )
+                        TopBalanceCard(
+                            state = state,
+                            onEvent = onEvent,
+                            onOpenHistory = onOpenHistory,
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                    }
+                    Column(
+                        modifier = Modifier
+                            .weight(1f)
+                            .fillMaxHeight()
+                            .statusBarsPadding()
+                            .navigationBarsPadding()
+                            .padding(horizontal = 8.dp, vertical = 8.dp)
+                    ) {
+                        CalculatorKeypad(
+                            inputType = state.inputType,
+                            hasValidAmount = hasValidAmount,
+                            hapticsEnabled = state.settings.hapticsEnabled,
+                            onDigit = { digit -> onEvent(YekunUiEvent.DigitPressed(digit)) },
+                            onComma = { onEvent(YekunUiEvent.CommaPressed) },
+                            onBackspace = { onEvent(YekunUiEvent.BackspacePressed) },
+                            onClearAll = { onEvent(YekunUiEvent.ClearInput) },
+                            onConfirm = { onEvent(YekunUiEvent.SubmitTransaction) },
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .weight(1f)
+                        )
+                    }
+                }
+            }
+            compactPortrait -> {
+                Column(modifier = Modifier.fillMaxSize()) {
+                    Box(
+                        modifier = Modifier
+                            .weight(1f)
+                            .fillMaxWidth()
+                            .clip(cardShape)
+                            .background(colors.topCardSurface)
+                    ) {
+                        TopBalanceCard(
+                            state = state,
+                            onEvent = onEvent,
+                            onOpenHistory = onOpenHistory,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .verticalScroll(rememberScrollState())
+                        )
+                    }
+                    UpdateBanner(
+                        state = state.update,
+                        onDetails = { onEvent(YekunUiEvent.SetReleaseNotesDialogVisible(true)) },
+                        onDismiss = { onEvent(YekunUiEvent.DismissUpdateBanner) }
+                    )
+                    CalculatorKeypad(
+                        inputType = state.inputType,
+                        hasValidAmount = hasValidAmount,
+                        hapticsEnabled = state.settings.hapticsEnabled,
+                        onDigit = { digit -> onEvent(YekunUiEvent.DigitPressed(digit)) },
+                        onComma = { onEvent(YekunUiEvent.CommaPressed) },
+                        onBackspace = { onEvent(YekunUiEvent.BackspacePressed) },
+                        onClearAll = { onEvent(YekunUiEvent.ClearInput) },
+                        onConfirm = { onEvent(YekunUiEvent.SubmitTransaction) },
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .navigationBarsPadding()
+                            .padding(horizontal = 12.dp, vertical = 8.dp)
+                            .height(keypadMinHeight)
+                    )
+                }
+            }
+            else -> {
+                Column(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .background(colors.canvasBackground)
+                ) {
+                    TopBalanceCard(
+                        state = state,
+                        onEvent = onEvent,
+                        onOpenHistory = onOpenHistory,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    UpdateBanner(
+                        state = state.update,
+                        onDetails = { onEvent(YekunUiEvent.SetReleaseNotesDialogVisible(true)) },
+                        onDismiss = { onEvent(YekunUiEvent.DismissUpdateBanner) }
+                    )
+                    CalculatorKeypad(
+                        inputType = state.inputType,
+                        hasValidAmount = hasValidAmount,
+                        hapticsEnabled = state.settings.hapticsEnabled,
+                        onDigit = { digit -> onEvent(YekunUiEvent.DigitPressed(digit)) },
+                        onComma = { onEvent(YekunUiEvent.CommaPressed) },
+                        onBackspace = { onEvent(YekunUiEvent.BackspacePressed) },
+                        onClearAll = { onEvent(YekunUiEvent.ClearInput) },
+                        onConfirm = { onEvent(YekunUiEvent.SubmitTransaction) },
+                        modifier = Modifier
+                            .weight(1f)
+                            .navigationBarsPadding()
+                            .padding(horizontal = 12.dp, vertical = 12.dp)
+                    )
+                }
+            }
+        }
     }
 }
 

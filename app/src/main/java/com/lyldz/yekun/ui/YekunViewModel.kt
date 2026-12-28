@@ -19,6 +19,7 @@ import com.lyldz.yekun.domain.CurrencyConverter
 import com.lyldz.yekun.domain.CurrencyOption
 import com.lyldz.yekun.domain.HistoryFilter
 import com.lyldz.yekun.domain.LedgerCalculator
+import com.lyldz.yekun.domain.MonthSummary
 import com.lyldz.yekun.domain.PeriodHelper
 import com.lyldz.yekun.domain.Tag
 import com.lyldz.yekun.domain.Transaction
@@ -294,6 +295,7 @@ class YekunViewModel(
                 _updateSession.update { it.copy(showReleaseNotesDialog = event.visible) }
 
             YekunUiEvent.RequestExportCsv -> exportCsv()
+            YekunUiEvent.RequestExportReportCsv -> exportCsv(periodScoped = true)
             YekunUiEvent.ResetAllData -> resetAllData()
             YekunUiEvent.RequestSafBackupSave -> requestSafBackupSave()
             is YekunUiEvent.SafBackupFileSelected ->
@@ -376,6 +378,16 @@ class YekunViewModel(
 
         val (historyIncome, historyExpense) = LedgerCalculator.computeTotals(filteredHistory)
         val dayGroups = LedgerCalculator.groupByDay(filteredHistory, today = today)
+        val (reportIncome, reportExpense) =
+            LedgerCalculator.computeTotals(periodTransactionsUnfilteredByTag)
+        val reportSummary = MonthSummary(
+            monthKey = ctrl.selectedMonthKey,
+            totalIncomeKurus = reportIncome,
+            totalExpenseKurus = reportExpense,
+            transactionCount = periodTransactionsUnfilteredByTag.size
+        )
+        val reportBalanceStatus =
+            LedgerCalculator.computeBalanceStatus(reportIncome, reportExpense)
         val tagBreakdown = LedgerCalculator.computeTagBreakdown(
             transactions = periodTransactionsUnfilteredByTag,
             tags = tags,
@@ -408,6 +420,8 @@ class YekunViewModel(
             dayGroups = dayGroups,
             reportTagBreakdown = tagBreakdown,
             reportPeriodTransactions = periodTransactionsUnfilteredByTag,
+            reportSummary = reportSummary,
+            reportBalanceStatus = reportBalanceStatus,
             totalTransactionCount = transactions.size,
             showQuickStartHint = transactions.isEmpty() && !settings.quickStartDismissed,
             showReportSheet = ctrl.showReportSheet,
@@ -651,14 +665,24 @@ class YekunViewModel(
         }
     }
 
-    private fun exportCsv() {
+    private fun exportCsv(periodScoped: Boolean = false) {
         val snapshot = state.value
         viewModelScope.launch {
+            val transactions = if (periodScoped) snapshot.reportPeriodTransactions else null
             val csv = repository.exportCsv(
                 currencySymbol = snapshot.settings.currency.symbol,
-                transactionsOverride = null
+                transactionsOverride = transactions
             )
-            val fileName = "yekun_kasa_${snapshot.selectedMonthKey}.csv"
+            val fileName = if (periodScoped) {
+                when (snapshot.historyFilter) {
+                    HistoryFilter.ACTIVE_MONTH -> "yekun_kasa_${snapshot.selectedMonthKey}.csv"
+                    HistoryFilter.LAST_7_DAYS -> "yekun_kasa_son7gun.csv"
+                    HistoryFilter.LAST_14_DAYS -> "yekun_kasa_son14gun.csv"
+                    HistoryFilter.ALL_TIME -> "yekun_kasa_tum.csv"
+                }
+            } else {
+                "yekun_kasa_tum.csv"
+            }
             _effects.send(YekunUiEffect.ShareCsv(fileName = fileName, content = csv))
         }
     }

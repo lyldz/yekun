@@ -63,6 +63,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.lyldz.yekun.domain.BalanceStatus
+import com.lyldz.yekun.domain.HistoryFilter
 import com.lyldz.yekun.domain.PeriodHelper
 import com.lyldz.yekun.domain.TagBreakdown
 import com.lyldz.yekun.domain.TurkishCurrencyFormatter
@@ -71,7 +72,6 @@ import com.lyldz.yekun.ui.YekunUiState
 import com.lyldz.yekun.ui.components.TwelveMonthChart
 import com.lyldz.yekun.ui.icons.YekunIcons
 import com.lyldz.yekun.ui.theme.YekunTheme
-import java.time.LocalDate
 import kotlin.math.abs
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -151,7 +151,7 @@ fun ReportBottomSheet(
                         onEvent(YekunUiEvent.SetPeriodSummaryDialogVisible(true))
                     },
                     onExportCsv = {
-                        onEvent(YekunUiEvent.RequestExportCsv)
+                        onEvent(YekunUiEvent.RequestExportReportCsv)
                     }
                 )
             }
@@ -234,9 +234,9 @@ private fun ReportHeroCard(
     modifier: Modifier = Modifier
 ) {
     val colors = YekunTheme.colors
-    val summary = state.activeMonthSummary
+    val summary = state.reportSummary
     val currencySymbol = state.settings.currency.symbol
-    val remainingAccent = balanceAccentColor(state.balanceStatus)
+    val remainingAccent = balanceAccentColor(state.reportBalanceStatus)
     val shape = RoundedCornerShape(24.dp)
 
     var showRemaining by remember { mutableStateOf(false) }
@@ -359,19 +359,18 @@ private fun ReportSummaryRow(
     modifier: Modifier = Modifier
 ) {
     val colors = YekunTheme.colors
-    val summary = state.activeMonthSummary
+    val summary = state.reportSummary
     val currencySymbol = state.settings.currency.symbol
-    val monthLabel = remember(state.selectedMonthKey) {
+    val periodTitle = state.historyPeriodMeta.title.ifBlank {
         PeriodHelper.monthYearLabel(state.selectedMonthKey)
     }
-    val today = remember { LocalDate.now() }
-    val elapsedDays = remember(state.selectedMonthKey, today) {
-        PeriodHelper.elapsedDaysInMonth(state.selectedMonthKey, today)
-    }
-    val daysInMonth = remember(state.selectedMonthKey) {
+    val elapsedDays = state.historyPeriodMeta.elapsedDays.coerceAtLeast(1)
+    val totalDays = if (state.historyFilter == HistoryFilter.ACTIVE_MONTH) {
         PeriodHelper.parseYearMonth(state.selectedMonthKey).lengthOfMonth()
+    } else {
+        elapsedDays
     }
-    val accent = balanceAccentColor(state.balanceStatus)
+    val accent = balanceAccentColor(state.reportBalanceStatus)
     val shape = RoundedCornerShape(22.dp)
     val cardModifier = Modifier
         .clip(shape)
@@ -414,7 +413,7 @@ private fun ReportSummaryRow(
                     overflow = TextOverflow.Ellipsis
                 )
                 Text(
-                    text = monthLabel,
+                    text = periodTitle,
                     style = MaterialTheme.typography.labelSmall,
                     color = colors.mutedText,
                     maxLines = 1,
@@ -481,7 +480,7 @@ private fun ReportSummaryRow(
                 )
             }
             Text(
-                text = "$elapsedDays/$daysInMonth. gün",
+                text = "$elapsedDays/$totalDays. gün",
                 style = MaterialTheme.typography.labelSmall,
                 color = colors.mutedText,
                 maxLines = 1
