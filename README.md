@@ -80,10 +80,10 @@
 - **Sonucu tutara aktar** ile çevrilen tutar (2 ondalık) hesap makinesi girişine yazılır; yalnızca hedef birim uygulamanın para birimiyken etkindir, 10 tam haneyi aşan sonuç aktarılmaz.
 
 ### Güvenli Yedekleme ve Geri Yükleme
-- `kotlinx.serialization` ile sürümlenmiş JSON yedeği (`schemaVersion` = 1; uygulama sürümü, tarih, para birimi, tema, parıltı ayarı, etiketler ve `uuid`'li işlemler). Yedek doğrulaması tutar, tarih, `uuid`, `YYYY-AA` ay anahtarı, işlem türü ve etiket adını denetler; ileri şema sürümlerini reddeder.
+- `kotlinx.serialization` ile sürümlenmiş JSON yedeği (`schemaVersion` = 1; uygulama sürümü, tarih, para birimi, tema, parıltı ayarı, etiketler ve `uuid`'li işlemler). Yedek doğrulaması tutar, tarih, `uuid` (boş, boşluklu veya tekrar eden reddedilir), `YYYY-AA` ay anahtarı (01–12), işlem türü, para birimi, tema ve etiket adını denetler; ileri şema sürümlerini reddeder.
 - Android SAF (Storage Access Framework) ile **Dosyaya Kaydet (JSON)** ve **Dosyadan Geri Yükle (JSON)**; depolama izni istenmez, önerilen dosya adı `yekun-yedek-YYYY-MM-DD.json` biçimindedir.
 - Geri yükleme öncesi önizleme (yedek tarihi, işlem/etiket/ay sayısı) ve iki adımlı onay.
-- İki geri yükleme modu: varsayılan **`MERGE_MISSING`** (yalnızca eksik kayıtları ekler; `uuid` ve tarih+tutar+etiket parmak iziyle tekrarları atlar) ve **`REPLACE_ALL`** (mevcut işlem ve etiketleri silip yedeği yükler, para birimi/tema/parıltı ayarlarını da uygular).
+- İki geri yükleme modu: varsayılan **`MERGE_MISSING`** (yalnızca eksik kayıtları ekler; `uuid` ve tarih+tutar+etiket+tür parmak iziyle tekrarları atlar) ve **`REPLACE_ALL`** (mevcut işlem ve etiketleri silip yedeği yükler, para birimi/tema/parıltı ayarlarını da uygular).
 - Geri yükleme `Room` `withTransaction` içinde atomiktir; herhangi bir adımda hata olursa tüm değişiklikler geri alınır. `uuid` sütunu şema v2'de benzersiz dizinle korunur.
 - İsteğe bağlı Google Drive yedeği: `appDataFolder` içinde `yekun_backup_v1.json` dosyası; OkHttp ile Drive API v3, `Identity.getAuthorizationClient` ile yetkilendirme, bağlantı keserken `revokeAccess`; 401 hatasında belirteci yenileyip bir kez yeniden dener.
 - Drive kartında son yedek tarihi ve dosya boyutu gösterilir; Drive'dan gelen yedek indirilip doğrulandıktan sonra aynı onay akışına sunulur.
@@ -93,7 +93,7 @@
 - Açılışta soğuk başlangıçta, arayüzü bloklamadan GitHub Releases API'sinden en son sürüm denetlenir (`api.github.com/repos/lyldz/yekun/releases/latest`); REST API internet yokluğu, zaman aşımı, 403/429 hız sınırı, 5xx veya bozuk yanıtla başarısız olursa GitHub web `releases/latest` yönlendirmesi ve `releases.atom` akışı yedek olarak kullanılır. İki yol da başarısızsa hata sessizce yutulur.
 - Yeni sürüm yoksa hiçbir uyarı gösterilmez; varsa ana ekranda modal olmayan bir bilgi şeridi çıkar ("Yeni sürüm mevcut: vX.YY"). **Daha sonra** seçimi aynı sürüm için bilgi şeridini kapatır, yeni sürümde yeniden gösterilir.
 - Ayarlar → Güncellemeler bölümünde mevcut sürüm, **Güncellemeleri Denetle**, son kontrol zamanı ve varsayılanı açık olan **Otomatik güncelleme denetimi** anahtarı bulunur.
-- "İndir ve Kur" akışı APK'yı `filesDir/updates/` altına indirir (iptal edilebilir), aynı release'teki `.sha256` dosyasıyla SHA-256 doğrulaması yapar ve `FileProvider` üzerinden sistem kurulum ekranını açar; sessiz kurulum yapılmaz. `REQUEST_INSTALL_PACKAGES` izni yoksa kullanıcı bilgilendirilip izin ekranına yönlendirilir.
+- "İndir ve Kur" akışı APK'yı `filesDir/updates/` altına indirir (iptal edilebilir), aynı release'teki `.sha256` dosyasıyla SHA-256 doğrulaması yapar, indirilen APK'nın paket adı ve sürüm kodunu beklenen release ile karşılaştırır ve `FileProvider` üzerinden sistem kurulum ekranını açar; sessiz kurulum yapılmaz. Tüm güncelleme adresleri HTTPS olmaya zorunludur. `REQUEST_INSTALL_PACKAGES` izni yoksa kullanıcı bilgilendirilip izin ekranına yönlendirilir.
 
 ---
 
@@ -145,9 +145,10 @@ yekun/
 │       │   │   ├── backup/    # BackupRepository, doğrulayıcı, Drive istemcisi/yetkilendirme
 │       │   │   ├── currency/  # Döviz kurları deposu ve önbelleği
 │       │   │   ├── db/        # Entities, YekunDao, YekunDatabase (v2)
+│       │   │   ├── network/   # Ortak OkHttp istemcileri ve awaitResponse köprüsü
 │       │   │   └── update/    # Güncelleme denetimi, APK indirme/doğrulama, tercihleri
-│       │   ├── domain/        # Modeller, hesaplamalar, dönem, CSV/JSON
-│       │   ├── ui/            # Compose ekranları, bileşenler, tema, ViewModel
+│       │   ├── domain/        # Modeller, hesaplamalar, dönem, CSV
+│       │   ├── ui/            # Compose ekranları, bileşenler, tema, ViewModel ve state holder'lar
 │       │   ├── MainActivity.kt
 │       │   └── YekunApplication.kt
 │       ├── main/res/          # Vektör ikonlar, yedekleme kuralları, metinler
@@ -166,7 +167,7 @@ yekun/
 | Gereksinim | Sürüm |
 |---|---|
 | JDK | 17 |
-| Android SDK | `compileSdk` / `targetSdk` 35 |
+| Android SDK | `compileSdk` / `targetSdk` 36 |
 | Çalışma ortamı | Android 8.0 (API 26) ve üzeri |
 | Gradle | Wrapper ile gelir (8.14.3), ayrıca kurmanız gerekmez |
 

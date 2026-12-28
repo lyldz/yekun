@@ -298,11 +298,22 @@ private fun YekunAppContent(
                         }.getOrNull()
                     }
                     if (pendingFile == null) {
-                        snackbarHostState.currentSnackbarData?.dismiss()
-                        snackbarHostState.showSnackbar("Yedek dosyası hazırlanamadı.")
+                        scope.launch {
+                            snackbarHostState.currentSnackbarData?.dismiss()
+                            snackbarHostState.showSnackbar("Yedek dosyası hazırlanamadı.")
+                        }
                     } else {
-                        pendingSafFile = pendingFile.absolutePath
-                        safSaveLauncher.launch(effect.suggestedFileName)
+                        try {
+                            pendingSafFile = pendingFile.absolutePath
+                            safSaveLauncher.launch(effect.suggestedFileName)
+                        } catch (e: Exception) {
+                            pendingSafFile = null
+                            withContext(Dispatchers.IO) { pendingFile.delete() }
+                            scope.launch {
+                                snackbarHostState.currentSnackbarData?.dismiss()
+                                snackbarHostState.showSnackbar("Yedek dosyası açılamadı.")
+                            }
+                        }
                     }
                 }
                 is YekunUiEffect.RequestDriveTokenRefresh -> {

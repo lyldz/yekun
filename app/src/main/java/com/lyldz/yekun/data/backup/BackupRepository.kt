@@ -139,7 +139,7 @@ class BackupRepository(
             val rawTagName = dto.tagName.trim()
             TransactionEntity(
                 id = 0L,
-                uuid = dto.uuid,
+                uuid = dto.uuid.trim(),
                 type = dto.type.uppercase(Locale.ROOT),
                 amountKurus = dto.amountKurus,
                 tagId = nameToTagId[rawTagName.lowercase()],
@@ -212,13 +212,14 @@ class BackupRepository(
 
         payload.transactions.forEach { dto ->
             val rawTagName = dto.tagName.trim()
+            val uuid = dto.uuid.trim()
             val fingerprint = TransactionFingerprint(
                 timestampMillis = dto.timestampMillis,
                 amountKurus = dto.amountKurus,
                 tagName = rawTagName.lowercase(),
                 type = dto.type.uppercase(Locale.ROOT)
             )
-            if (dto.uuid in existingUuids || fingerprint in existingFingerprints) {
+            if (uuid in existingUuids || fingerprint in existingFingerprints) {
                 skippedTransactions++
                 return@forEach
             }
@@ -228,7 +229,7 @@ class BackupRepository(
             entities.add(
                 TransactionEntity(
                     id = 0L,
-                    uuid = dto.uuid,
+                    uuid = uuid,
                     type = dto.type.uppercase(Locale.ROOT),
                     amountKurus = dto.amountKurus,
                     tagId = tagId,
@@ -238,7 +239,7 @@ class BackupRepository(
                     monthKey = dto.monthKey
                 )
             )
-            existingUuids.add(dto.uuid)
+            existingUuids.add(uuid)
             existingFingerprints.add(fingerprint)
             insertedTransactions++
         }
@@ -263,7 +264,8 @@ class BackupRepository(
             else -> CurrencyOption.TRY
         }
         settingsDataStore.setCurrency(currency)
-        AppThemeMode.entries.firstOrNull { it.name == payload.themeMode }?.let { mode ->
+        val normalizedTheme = payload.themeMode.uppercase(Locale.ROOT)
+        AppThemeMode.entries.firstOrNull { it.name == normalizedTheme }?.let { mode ->
             settingsDataStore.setThemeMode(mode)
         }
         settingsDataStore.setGlowEnabled(payload.glowEnabled)

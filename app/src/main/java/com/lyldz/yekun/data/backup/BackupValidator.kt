@@ -1,5 +1,7 @@
 package com.lyldz.yekun.data.backup
 
+import com.lyldz.yekun.domain.AppThemeMode
+import com.lyldz.yekun.domain.CurrencyOption
 import kotlinx.serialization.SerializationException
 import kotlinx.serialization.decodeFromString
 import kotlinx.serialization.encodeToString
@@ -12,8 +14,8 @@ object BackupValidator {
     private const val UTF8_BOM = "\uFEFF"
     private val MONTH_KEY_REGEX = Regex("^\\d{4}-(0[1-9]|1[0-2])$")
     private val ALLOWED_TRANSACTION_TYPES = setOf("INCOME", "EXPENSE")
-    private val ALLOWED_CURRENCY_CODES = setOf("TRY", "USD", "EUR", "GBP")
-    private val ALLOWED_THEME_MODES = setOf("BUCKWHEAT_LIGHT", "OLED_DARK", "SYSTEM_DYNAMIC")
+    private val ALLOWED_CURRENCY_CODES = CurrencyOption.entries.map { it.name }.toSet()
+    private val ALLOWED_THEME_MODES = AppThemeMode.entries.map { it.name }.toSet()
 
     fun encode(payload: YekunBackupPayload): String =
         YekunBackupJson.encodeToString(payload)
@@ -84,6 +86,12 @@ object BackupValidator {
             val uuid = transaction.uuid.trim()
             if (uuid.isEmpty()) {
                 return fail("Yedekteki $rowNumber. işlem geçersiz: işlem kimliği (uuid) boş olamaz.")
+            }
+            if (uuid != transaction.uuid) {
+                return fail(
+                    "Yedekteki $rowNumber. işlem geçersiz: işlem kimliği (uuid) " +
+                        "başında veya sonunda boşluk olamaz."
+                )
             }
             if (!seenUuids.add(uuid)) {
                 return fail(

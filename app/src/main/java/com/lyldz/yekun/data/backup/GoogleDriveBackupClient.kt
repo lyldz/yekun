@@ -1,5 +1,7 @@
 package com.lyldz.yekun.data.backup
 
+import com.lyldz.yekun.data.network.HttpClientFactory
+import com.lyldz.yekun.data.network.awaitResponse
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -71,7 +73,7 @@ private data class DriveErrorItem(
 )
 
 class GoogleDriveBackupClient(
-    private val httpClient: OkHttpClient = OkHttpClient(),
+    private val httpClient: OkHttpClient = HttpClientFactory.driveClient(),
     private val json: Json = YekunBackupJson
 ) {
 
@@ -160,7 +162,7 @@ class GoogleDriveBackupClient(
 
     private suspend fun executeRequest(request: Request): Result<String> = withContext(Dispatchers.IO) {
         try {
-            httpClient.newCall(request).execute().use { response ->
+            httpClient.newCall(request).awaitResponse().use { response ->
                 val bodyText = response.body?.string().orEmpty()
                 if (response.isSuccessful) {
                     Result.success(bodyText)

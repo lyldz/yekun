@@ -8,12 +8,12 @@ plugins {
 
 android {
     namespace = "com.lyldz.yekun"
-    compileSdk = 35
+    compileSdk = 36
 
     defaultConfig {
         applicationId = "com.lyldz.yekun"
         minSdk = 26
-        targetSdk = 35
+        targetSdk = 36
         versionCode = 10005
         versionName = "100.05"
 
