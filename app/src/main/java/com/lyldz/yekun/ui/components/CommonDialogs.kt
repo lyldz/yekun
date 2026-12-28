@@ -181,6 +181,8 @@ fun QuickSalaryDialog(
     onConfirm: (rawAmount: String) -> Unit
 ) {
     var raw by remember { mutableStateOf("") }
+    val parsedAmount = remember(raw) { TurkishCurrencyFormatter.parseDialogAmount(raw) }
+    val amountInvalid = raw.isNotBlank() && parsedAmount == null
 
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -195,11 +197,17 @@ fun QuickSalaryDialog(
                 OutlinedTextField(
                     value = raw,
                     onValueChange = { input ->
-                        raw = input.filter { it.isDigit() || it == ',' || it == '.' }
+                        raw = TurkishCurrencyFormatter.filterAmountInput(input)
                     },
                     label = { Text("Tutar ($currencySymbol)") },
                     placeholder = { Text("Örn. 45000") },
                     singleLine = true,
+                    isError = amountInvalid,
+                    supportingText = if (amountInvalid) {
+                        { Text("En fazla 10 tam hane ve 2 ondalık girin") }
+                    } else {
+                        null
+                    },
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                     modifier = Modifier.fillMaxWidth()
                 )
@@ -208,7 +216,7 @@ fun QuickSalaryDialog(
         confirmButton = {
             Button(
                 onClick = { onConfirm(raw) },
-                enabled = TurkishCurrencyFormatter.parseToKurus(raw) > 0L
+                enabled = parsedAmount != null && parsedAmount > 0L
             ) {
                 Text("Kasaya Ekle")
             }
@@ -275,6 +283,8 @@ fun EditTransactionBottomSheet(
     }
     var selectedTagId by remember(transaction.id) { mutableStateOf(transaction.tagId) }
     var note by remember(transaction.id) { mutableStateOf(transaction.note) }
+    val parsedAmount = remember(rawAmount) { TurkishCurrencyFormatter.parseDialogAmount(rawAmount) }
+    val amountInvalid = rawAmount.isNotBlank() && parsedAmount == null
 
     ModalBottomSheet(
         onDismissRequest = onDismiss,
@@ -311,10 +321,16 @@ fun EditTransactionBottomSheet(
             OutlinedTextField(
                 value = rawAmount,
                 onValueChange = { input ->
-                    rawAmount = input.filter { it.isDigit() || it == ',' || it == '.' }
+                    rawAmount = TurkishCurrencyFormatter.filterAmountInput(input)
                 },
                 label = { Text("Tutar ($currencySymbol)") },
                 singleLine = true,
+                isError = amountInvalid,
+                supportingText = if (amountInvalid) {
+                    { Text("En fazla 10 tam hane ve 2 ondalık girin") }
+                } else {
+                    null
+                },
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                 modifier = Modifier.fillMaxWidth()
             )
@@ -365,7 +381,7 @@ fun EditTransactionBottomSheet(
 
                 Button(
                     onClick = { onSave(type, rawAmount, selectedTagId, note) },
-                    enabled = TurkishCurrencyFormatter.parseToKurus(rawAmount) > 0L,
+                    enabled = parsedAmount != null && parsedAmount > 0L,
                     modifier = Modifier.weight(1.4f)
                 ) {
                     Text("Kaydet", fontWeight = FontWeight.Bold)

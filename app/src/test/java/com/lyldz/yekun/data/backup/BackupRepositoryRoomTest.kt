@@ -342,6 +342,34 @@ class BackupRepositoryRoomTest {
     }
 
     @Test
+    fun mergeMissing_sameFingerprintDifferentType_isInserted() = runBlocking {
+        seedExisting()
+
+        // Existing transaction: timestamp=1000, amount=10000, tag=Market, type=EXPENSE.
+        val backup = payload(
+            transactions = listOf(
+                dto(
+                    uuid = "income-same-fingerprint",
+                    amountKurus = 10000L,
+                    timestampMillis = 1000L,
+                    tagName = "market",
+                    type = "INCOME",
+                    note = "aynı parmak izi farklı tür"
+                )
+            )
+        )
+
+        val result = repository.restore(backup, BackupRestoreMode.MERGE_MISSING).getOrThrow()
+
+        assertEquals(1, result.insertedTransactions)
+        assertEquals(0, result.skippedTransactions)
+        assertEquals(
+            "INCOME",
+            dao.getAllTransactionsOnce().first { it.uuid == "income-same-fingerprint" }.type
+        )
+    }
+
+    @Test
     fun replaceAll_rollsBackCompletelyOnFailure() = runBlocking {
         seedExisting()
         val before = snapshot()
@@ -494,7 +522,13 @@ class BackupRepositoryRoomTest {
                 request.method == "GET" &&
                     request.url.encodedPath == "/drive/v3/files/remote-file-2" -> {
                     assertTrue(request.url.toString().contains("alt=media"))
-                    driveResponse(request, 200, """{"schemaVersion":1}""")
+                    driveResponse(
+                        request,
+                        200,
+                        """{"schemaVersion":1,"appVersion":"1.0.0",""" +
+                            """"exportedAtEpochMillis":1700000000000,"currencyCode":"TRY",""" +
+                            """"themeMode":"OLED_DARK","glowEnabled":true,"tags":[],"transactions":[]}"""
+                    )
                 }
                 else -> driveResponse(
                     request,

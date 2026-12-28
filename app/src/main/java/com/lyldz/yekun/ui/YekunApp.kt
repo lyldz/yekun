@@ -35,10 +35,8 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
@@ -50,8 +48,10 @@ import androidx.compose.ui.unit.dp
 import androidx.core.content.FileProvider
 import androidx.core.view.WindowCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.compose.LifecycleResumeEffect
 import com.lyldz.yekun.data.backup.DriveAuthManager
 import com.lyldz.yekun.data.backup.DriveAuthManager.DriveAuthOutcome
+import com.lyldz.yekun.data.backup.MAX_BACKUP_BYTES
 import com.lyldz.yekun.domain.DataPortability
 import com.lyldz.yekun.domain.LedgerCalculator
 import com.lyldz.yekun.domain.PeriodHelper
@@ -69,8 +69,12 @@ import com.lyldz.yekun.ui.screens.SettingsScreen
 import com.lyldz.yekun.ui.theme.YekunAppTheme
 import com.lyldz.yekun.ui.theme.YekunTheme
 import kotlinx.coroutines.flow.collect
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import java.io.ByteArrayOutputStream
 import java.io.File
+import java.io.InputStream
 
 private val SheetSlideSpring = spring<IntOffset>(
     dampingRatio = Spring.DampingRatioNoBouncy,
@@ -83,6 +87,10 @@ fun YekunApp(
     modifier: Modifier = Modifier
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
+    LifecycleResumeEffect(viewModel) {
+        viewModel.onEvent(YekunUiEvent.RefreshClock)
+        onPauseOrDispose { }
+    }
     YekunAppTheme(themeMode = state.settings.themeMode) {
         YekunAppContent(
             state = state,
@@ -114,27 +122,27 @@ private fun YekunAppContent(
         }
     }
 
-    var pendingDriveAction by remember { mutableStateOf<DrivePendingAction?>(null) }
-    var pendingDriveIsRetry by remember { mutableStateOf(false) }
-    var pendingSafContent by remember { mutableStateOf<String?>(null) }
-
     val jsonImportLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.OpenDocument()
     ) { uri ->
         if (uri != null) {
-            val text = try {
-                context.contentResolver.openInputStream(uri)?.use { stream ->
-                    stream.bufferedReader(Charsets.UTF_8).readText()
+            scope.launch {
+                val text = withContext(Dispatchers.IO) {
+                    try {
+                        context.contentResolver.openInputStream(uri)?.use { stream ->
+                            readTextLimited(stream, MAX_BACKUP_BYTES)
+                        }
+                    } catch (e: Exception) {
+                        null
+                    }
                 }
-            } catch (e: Exception) {
-                null
-            }
-            if (text != null) {
-                viewModel.onEvent(YekunUiEvent.SafBackupFileSelected(text))
-            } else {
-                scope.launch {
+                if (text != null) {
+                    viewModel.onEvent(YekunUiEvent.SafBackupFileSelected(text))
+                } else {
                     snackbarHostState.currentSnackbarData?.dismiss()
-                    snackbarHostState.showSnackbar("Yedek dosyası okunamadı.")
+                    snackbarHostState.showSnackbar(
+                        "Yedek dosyası okunamadı veya çok büyük (en fazla 10 MB)."
+                    )
                 }
             }
         }
@@ -143,25 +151,30 @@ private fun YekunAppContent(
     val safSaveLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.CreateDocument("application/json")
     ) { uri ->
-        val content = pendingSafContent
-        pendingSafContent = null
-        if (uri != null && content != null) {
-            val saved = try {
-                context.contentResolver.openOutputStream(uri)?.use { stream ->
-                    stream.bufferedWriter(Charsets.UTF_8).use { writer ->
-                        writer.write(content)
-                    }
-                } != null
-            } catch (e: Exception) {
-                false
-            }
+        val content = viewModel.takePendingSafContent()
+        if (uri != null) {
             scope.launch {
+                val saved = if (content != null) {
+                    withContext(Dispatchers.IO) {
+                        try {
+                            context.contentResolver.openOutputStream(uri)?.use { stream ->
+                                stream.bufferedWriter(Charsets.UTF_8).use { writer ->
+                                    writer.write(content)
+                                }
+                            } != null
+                        } catch (e: Exception) {
+                            false
+                        }
+                    }
+                } else {
+                    false
+                }
                 snackbarHostState.currentSnackbarData?.dismiss()
                 snackbarHostState.showSnackbar(
-                    if (saved) {
-                        "Yedek dosyaya kaydedildi."
-                    } else {
-                        "Yedek dosyaya kaydedilemedi."
+                    when {
+                        content == null -> "Yedek içeriği kayboldu; lütfen tekrar deneyin."
+                        saved -> "Yedek dosyaya kaydedildi."
+                        else -> "Yedek dosyaya kaydedilemedi."
                     }
                 )
             }
@@ -186,7 +199,11 @@ private fun YekunAppContent(
                         viewModel.onEvent(
                             YekunUiEvent.DriveRestoreWithToken(outcome.accessToken, isRetry)
                         )
-                    null -> Unit
+                    null -> viewModel.onEvent(
+                        YekunUiEvent.DriveAuthFailed(
+                            "Google Drive işlemi tamamlanamadı; lütfen tekrar deneyin."
+                        )
+                    )
                 }
             }
             is DriveAuthOutcome.Failed ->
@@ -201,17 +218,13 @@ private fun YekunAppContent(
     val driveAuthLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.StartIntentSenderForResult()
     ) { result ->
-        val action = pendingDriveAction
-        val isRetry = pendingDriveIsRetry
-        pendingDriveAction = null
-        pendingDriveIsRetry = false
+        val (action, isRetry) = viewModel.consumePendingDriveAction()
         val outcome = DriveAuthManager.parseResolutionResult(context, result.data)
         dispatchDriveOutcome(outcome, action, isRetry)
     }
 
     fun launchDriveAuth(action: DrivePendingAction, isRetry: Boolean = false) {
-        pendingDriveAction = action
-        pendingDriveIsRetry = isRetry
+        viewModel.setPendingDriveAction(action, isRetry)
         val busyMessage = when (action) {
             DrivePendingAction.CONNECT -> "Google Drive'a bağlanılıyor..."
             DrivePendingAction.BACKUP -> "Google Drive yetkilendiriliyor..."
@@ -226,13 +239,11 @@ private fun YekunAppContent(
                     )
                 }
                 is DriveAuthOutcome.Authorized -> {
-                    pendingDriveAction = null
-                    pendingDriveIsRetry = false
+                    viewModel.setPendingDriveAction(null, false)
                     dispatchDriveOutcome(outcome, action, isRetry)
                 }
                 is DriveAuthOutcome.Failed -> {
-                    pendingDriveAction = null
-                    pendingDriveIsRetry = false
+                    viewModel.setPendingDriveAction(null, false)
                     dispatchDriveOutcome(outcome, action, isRetry)
                 }
             }
@@ -267,14 +278,8 @@ private fun YekunAppContent(
                     content = effect.content,
                     mimeType = "text/csv"
                 )
-                is YekunUiEffect.ShareJson -> shareFile(
-                    context = context,
-                    fileName = effect.fileName,
-                    content = effect.content,
-                    mimeType = "application/json"
-                )
                 is YekunUiEffect.LaunchSafSave -> {
-                    pendingSafContent = effect.jsonContent
+                    viewModel.setPendingSafContent(effect.jsonContent)
                     safSaveLauncher.launch(effect.suggestedFileName)
                 }
                 is YekunUiEffect.RequestDriveTokenRefresh -> {
@@ -609,4 +614,18 @@ private tailrec fun Context.findActivity(): Activity? = when (this) {
     is Activity -> this
     is ContextWrapper -> baseContext.findActivity()
     else -> null
+}
+
+private fun readTextLimited(input: InputStream, maxBytes: Int): String? {
+    val output = ByteArrayOutputStream()
+    val buffer = ByteArray(8 * 1024)
+    var total = 0
+    while (true) {
+        val read = input.read(buffer)
+        if (read == -1) break
+        total += read
+        if (total > maxBytes) return null
+        output.write(buffer, 0, read)
+    }
+    return output.toString(Charsets.UTF_8.name())
 }

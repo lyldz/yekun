@@ -2,6 +2,7 @@ package com.lyldz.yekun.data.update
 
 import android.content.Context
 import androidx.datastore.core.DataStore
+import androidx.datastore.core.handlers.ReplaceFileCorruptionHandler
 import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
@@ -15,7 +16,8 @@ import kotlinx.coroutines.flow.map
 import java.io.IOException
 
 private val Context.updateDataStore: DataStore<Preferences> by preferencesDataStore(
-    name = "yekun_update_prefs"
+    name = "yekun_update_prefs",
+    corruptionHandler = ReplaceFileCorruptionHandler { emptyPreferences() }
 )
 
 data class UpdatePreferencesState(

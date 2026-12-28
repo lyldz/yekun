@@ -25,7 +25,7 @@ class BackupValidatorTest {
         amountKurus: Long = 123450L,
         tagName: String = "Market",
         note: String = "Not",
-        timestampMillis: Long = 1_700_000_000_000L,
+        timestampMillis: Long = 1_796_500_000_000L,
         monthKey: String = "2026-12"
     ) = BackupTransactionDto(
         uuid = uuid,
@@ -238,5 +238,92 @@ class BackupValidatorTest {
             "yekun-yedek-2026-12-24.json",
             BackupValidator.defaultBackupFileName(LocalDate.of(2026, 12, 24))
         )
+    }
+
+    @Test
+    fun decodeAndValidate_rejectsInvalidMonthNumbersAndMonthTimestampMismatch() {
+        listOf("2026-13", "2026-00", "9999-99").forEach { monthKey ->
+            val result = BackupValidator.decodeAndValidate(
+                BackupValidator.encode(
+                    validPayload(transactions = listOf(validTransaction(monthKey = monthKey)))
+                )
+            )
+            assertFailureContains(result, "ay")
+        }
+
+        // Default timestamp is 2026-12-05; November is not an adjacent boundary month.
+        val mismatch = BackupValidator.decodeAndValidate(
+            BackupValidator.encode(
+                validPayload(transactions = listOf(validTransaction(monthKey = "2026-11")))
+            )
+        )
+        assertFailureContains(mismatch, "uyuşmuyor")
+    }
+
+    @Test
+    fun decodeAndValidate_rejectsFutureTimestampDuplicateUuidAndOversizedFields() {
+        val futureTimestamp = System.currentTimeMillis() + 48L * 60L * 60L * 1000L
+        val futureResult = BackupValidator.decodeAndValidate(
+            BackupValidator.encode(
+                validPayload(
+                    transactions = listOf(
+                        validTransaction(timestampMillis = futureTimestamp, monthKey = "2026-12")
+                    )
+                )
+            )
+        )
+        assertFailureContains(futureResult, "gelecekte")
+
+        val duplicateUuid = BackupValidator.decodeAndValidate(
+            BackupValidator.encode(
+                validPayload(
+                    transactions = listOf(
+                        validTransaction(uuid = "duplicate"),
+                        validTransaction(uuid = "duplicate")
+                    )
+                )
+            )
+        )
+        assertFailureContains(duplicateUuid, "uuid")
+
+        val oversizedAmount = BackupValidator.decodeAndValidate(
+            BackupValidator.encode(
+                validPayload(
+                    transactions = listOf(
+                        validTransaction(amountKurus = MAX_BACKUP_AMOUNT_KURUS + 1L)
+                    )
+                )
+            )
+        )
+        assertFailureContains(oversizedAmount, "tutar")
+
+        val longTagName = BackupValidator.decodeAndValidate(
+            BackupValidator.encode(
+                validPayload(tags = listOf(validTag(name = "a".repeat(25))))
+            )
+        )
+        assertFailureContains(longTagName, "etiket")
+
+        val longNote = BackupValidator.decodeAndValidate(
+            BackupValidator.encode(
+                validPayload(
+                    transactions = listOf(validTransaction(note = "a".repeat(2001)))
+                )
+            )
+        )
+        assertFailureContains(longNote, "not")
+
+        val longUuid = BackupValidator.decodeAndValidate(
+            BackupValidator.encode(
+                validPayload(transactions = listOf(validTransaction(uuid = "u".repeat(65))))
+            )
+        )
+        assertFailureContains(longUuid, "uuid")
+    }
+
+    @Test
+    fun decodeAndValidate_rejectsPayloadOverTenMegabytes() {
+        val result = BackupValidator.decodeAndValidate(" ".repeat(MAX_BACKUP_BYTES + 1))
+        assertFailureContains(result, "büyük")
     }
 }

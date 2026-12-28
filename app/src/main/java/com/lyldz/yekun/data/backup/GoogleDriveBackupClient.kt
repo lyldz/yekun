@@ -14,6 +14,7 @@ import okhttp3.MultipartBody
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
+import java.io.ByteArrayOutputStream
 import java.io.IOException
 
 private const val DRIVE_FILES_ENDPOINT = "https://www.googleapis.com/drive/v3/files"
@@ -80,6 +81,7 @@ class GoogleDriveBackupClient(
             .addQueryParameter("spaces", "appDataFolder")
             .addQueryParameter("q", "name='$DRIVE_BACKUP_FILE_NAME' and trashed=false")
             .addQueryParameter("fields", "files(id,name,modifiedTime,size)")
+            .addQueryParameter("orderBy", "modifiedTime desc")
             .addQueryParameter("pageSize", "5")
             .build()
         val request = Request.Builder()
@@ -160,13 +162,15 @@ class GoogleDriveBackupClient(
     private suspend fun executeRequest(request: Request): Result<String> = withContext(Dispatchers.IO) {
         try {
             httpClient.newCall(request).execute().use { response ->
-                val bodyText = response.body?.string().orEmpty()
+                val bodyText = response.body?.let { readLimitedBody(it) }.orEmpty()
                 if (response.isSuccessful) {
                     Result.success(bodyText)
                 } else {
                     Result.failure(mapHttpError(response.code, bodyText))
                 }
             }
+        } catch (e: DriveClientException) {
+            Result.failure(e)
         } catch (e: IOException) {
             Result.failure(DriveClientException.Network(NETWORK_ERROR_MESSAGE))
         } catch (e: CancellationException) {
@@ -180,6 +184,27 @@ class GoogleDriveBackupClient(
                 )
             )
         }
+    }
+
+    private fun readLimitedBody(body: okhttp3.ResponseBody): String {
+        val output = ByteArrayOutputStream()
+        val buffer = ByteArray(8 * 1024)
+        body.byteStream().use { input ->
+            var total = 0L
+            while (true) {
+                val read = input.read(buffer)
+                if (read == -1) break
+                total += read
+                if (total > MAX_BACKUP_BYTES) {
+                    throw DriveClientException.ApiError(
+                        code = 0,
+                        message = "Google Drive yanıtı çok büyük (en fazla 10 MB)."
+                    )
+                }
+                output.write(buffer, 0, read)
+            }
+        }
+        return output.toString(Charsets.UTF_8.name())
     }
 
     private inline fun <reified T> decodeDriveJson(body: String): T =

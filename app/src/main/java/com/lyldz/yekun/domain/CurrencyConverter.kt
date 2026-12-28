@@ -33,7 +33,9 @@ object CurrencyConverter {
     ): BigDecimal? {
         if (from == to) return amount
         val fromRate = rates[from] ?: return null
+        if (fromRate.signum() <= 0) return null
         val toRate = rates[to] ?: return null
+        if (toRate.signum() <= 0) return null
         return amount.multiply(toRate).divide(fromRate, MathContext.DECIMAL128)
     }
 

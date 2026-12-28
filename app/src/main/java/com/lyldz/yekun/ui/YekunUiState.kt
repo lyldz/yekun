@@ -100,6 +100,7 @@ sealed interface YekunUiEvent {
     data object SubmitTransaction : YekunUiEvent
 
     data class SelectMonth(val monthKey: String) : YekunUiEvent
+    data object RefreshClock : YekunUiEvent
     data class SelectHistoryFilter(val filter: HistoryFilter) : YekunUiEvent
     data class FilterHistoryByTag(val tagId: Long?) : YekunUiEvent
 
@@ -152,8 +153,6 @@ sealed interface YekunUiEvent {
     data class SetReleaseNotesDialogVisible(val visible: Boolean) : YekunUiEvent
 
     data object RequestExportCsv : YekunUiEvent
-    data object RequestExportJson : YekunUiEvent
-    data class ImportBackupJson(val jsonText: String) : YekunUiEvent
     data object ResetAllData : YekunUiEvent
 
     data object RequestSafBackupSave : YekunUiEvent
@@ -181,7 +180,6 @@ sealed interface YekunUiEffect {
     data class ShowMessage(val message: String) : YekunUiEffect
     data class ShowUndoDelete(val transaction: Transaction, val message: String) : YekunUiEffect
     data class ShareCsv(val fileName: String, val content: String) : YekunUiEffect
-    data class ShareJson(val fileName: String, val content: String) : YekunUiEffect
     data class LaunchSafSave(
         val suggestedFileName: String,
         val jsonContent: String

@@ -14,9 +14,10 @@ import com.lyldz.yekun.domain.Tag
 import com.lyldz.yekun.domain.Transaction
 import com.lyldz.yekun.domain.TransactionType
 import com.lyldz.yekun.domain.UserSettings
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
-import java.time.YearMonth
+import kotlinx.coroutines.withContext
 
 class YekunRepository(
     private val database: YekunDatabase,
@@ -120,65 +121,9 @@ class YekunRepository(
     suspend fun exportCsv(
         currencySymbol: String,
         transactionsOverride: List<Transaction>? = null
-    ): String {
+    ): String = withContext(Dispatchers.Default) {
         val list = transactionsOverride ?: dao.getAllTransactionsOnce().map { it.toDomain() }
-        return DataPortability.exportToCsv(list, currencySymbol)
-    }
-
-    suspend fun exportLast12MonthsJson(anchor: YearMonth = YearMonth.now()): String {
-        val keys = PeriodHelper.lastTwelveMonthKeys(anchor)
-        val tags = dao.getAllTagsOnce().map { it.toDomain() }
-        val transactions = dao.getTransactionsForMonths(keys).map { it.toDomain() }
-        return DataPortability.exportToJson(tags = tags, transactions = transactions)
-    }
-
-    suspend fun importBackupJson(jsonText: String): Result<Int> {
-        val parsed = DataPortability.importFromJson(jsonText)
-        return parsed.mapCatching { payload ->
-            database.withTransaction {
-                dao.clearAllTransactions()
-                dao.clearAllTags()
-
-                val oldIdToNewTag = mutableMapOf<Long, Tag>()
-                val nameToNewTag = mutableMapOf<String, Tag>()
-
-                val sourceTags = payload.tags.ifEmpty { DefaultTags.list }
-                sourceTags.forEachIndexed { index, tag ->
-                    val insertedId = dao.insertTag(
-                        TagEntity(
-                            name = tag.name,
-                            colorHex = tag.colorHex,
-                            isDefault = tag.isDefault,
-                            sortOrder = index
-                        )
-                    )
-                    val resolvedId = if (insertedId > 0L) {
-                        insertedId
-                    } else {
-                        dao.findTagByName(tag.name)?.id ?: 0L
-                    }
-                    if (resolvedId > 0L) {
-                        val saved = tag.copy(id = resolvedId, sortOrder = index)
-                        if (tag.id > 0L) oldIdToNewTag[tag.id] = saved
-                        nameToNewTag[tag.name.lowercase()] = saved
-                    }
-                }
-
-                val entities = payload.transactions.map { tx ->
-                    val mappedTag = tx.tagId?.let { oldIdToNewTag[it] }
-                        ?: nameToNewTag[tx.tagName.lowercase()]
-                    tx.copy(
-                        id = 0L,
-                        tagId = mappedTag?.id,
-                        tagName = mappedTag?.name ?: tx.tagName
-                    ).toEntity()
-                }
-                if (entities.isNotEmpty()) {
-                    dao.insertTransactions(entities)
-                }
-            }
-            payload.transactions.size
-        }
+        DataPortability.exportToCsv(list, currencySymbol)
     }
 
     suspend fun resetAllData() {

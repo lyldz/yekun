@@ -2,6 +2,7 @@ package com.lyldz.yekun.data.currency
 
 import android.content.Context
 import androidx.datastore.core.DataStore
+import androidx.datastore.core.handlers.ReplaceFileCorruptionHandler
 import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.emptyPreferences
@@ -14,7 +15,8 @@ import kotlinx.coroutines.flow.map
 import java.io.IOException
 
 private val Context.ratesDataStore: DataStore<Preferences> by preferencesDataStore(
-    name = "yekun_rates_prefs"
+    name = "yekun_rates_prefs",
+    corruptionHandler = ReplaceFileCorruptionHandler { emptyPreferences() }
 )
 
 data class ExchangeRatePreferencesState(

@@ -1,6 +1,7 @@
 package com.lyldz.yekun.domain
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Test
 
 class TurkishCurrencyFormatterTest {
@@ -111,5 +112,49 @@ class TurkishCurrencyFormatterTest {
         assertEquals("1234,50", TurkishCurrencyFormatter.formatKurusPlain(123450L))
         assertEquals("0,00", TurkishCurrencyFormatter.formatKurusPlain(0L))
         assertEquals("0,05", TurkishCurrencyFormatter.formatKurusPlain(5L))
+    }
+
+    @Test
+    fun parseDialogAmount_acceptsTurkishAndEnglishFormattingWithoutSilentTruncation() {
+        assertEquals(4_500_000L, TurkishCurrencyFormatter.parseDialogAmount("45.000"))
+        assertEquals(123_456L, TurkishCurrencyFormatter.parseDialogAmount("1.234,56"))
+        assertEquals(4_500_000L, TurkishCurrencyFormatter.parseDialogAmount("45.000,00"))
+        assertEquals(123_456L, TurkishCurrencyFormatter.parseDialogAmount("1234,56"))
+        assertEquals(123_456L, TurkishCurrencyFormatter.parseDialogAmount("1234.56"))
+        assertEquals(123_456L, TurkishCurrencyFormatter.parseDialogAmount("1,234.56"))
+        assertEquals(123_456_700L, TurkishCurrencyFormatter.parseDialogAmount("1.234.567"))
+        assertEquals(50L, TurkishCurrencyFormatter.parseDialogAmount(",50"))
+        assertEquals(0L, TurkishCurrencyFormatter.parseDialogAmount("0"))
+        assertEquals(999_999_999_999L, TurkishCurrencyFormatter.parseDialogAmount("9999999999,99"))
+    }
+
+    @Test
+    fun parseDialogAmount_rejectsAmbiguousOverflowAndTooManyDecimals() {
+        assertNull(TurkishCurrencyFormatter.parseDialogAmount(""))
+        assertNull(TurkishCurrencyFormatter.parseDialogAmount("45.0000"))
+        assertNull(TurkishCurrencyFormatter.parseDialogAmount("12,345"))
+        assertNull(TurkishCurrencyFormatter.parseDialogAmount("0.500"))
+        assertNull(TurkishCurrencyFormatter.parseDialogAmount("1,2,3"))
+        assertNull(TurkishCurrencyFormatter.parseDialogAmount("1.2.3"))
+        assertNull(TurkishCurrencyFormatter.parseDialogAmount("1.234,567"))
+        assertNull(TurkishCurrencyFormatter.parseDialogAmount("10000000000"))
+        assertNull(TurkishCurrencyFormatter.parseDialogAmount("99999999999999999"))
+        assertNull(TurkishCurrencyFormatter.parseDialogAmount("12a"))
+        assertNull(TurkishCurrencyFormatter.parseDialogAmount("-50"))
+    }
+
+    @Test
+    fun parseToKurus_neverThrowsForHugeOrMalformedInput() {
+        assertEquals(0L, TurkishCurrencyFormatter.parseToKurus("99999999999999999"))
+        assertEquals(0L, TurkishCurrencyFormatter.parseToKurus("999999999999999999"))
+        assertEquals(0L, TurkishCurrencyFormatter.parseToKurus("10000000000"))
+        assertEquals(0L, TurkishCurrencyFormatter.parseToKurus(""))
+    }
+
+    @Test
+    fun filterAmountInput_keepsOnlyAmountCharacters() {
+        assertEquals("1.234,56", TurkishCurrencyFormatter.filterAmountInput("1.234,56 ₺"))
+        assertEquals("1234,56", TurkishCurrencyFormatter.filterAmountInput("12a34,5b6"))
+        assertEquals("", TurkishCurrencyFormatter.filterAmountInput("abc"))
     }
 }

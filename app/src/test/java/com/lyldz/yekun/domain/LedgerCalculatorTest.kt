@@ -266,4 +266,29 @@ class LedgerCalculatorTest {
         )
         assertTrue(result.isEmpty())
     }
+
+    @Test
+    fun computeBalanceStatus_handlesLongMaxWithoutWrappingToWarning() {
+        assertEquals(BalanceStatus.HEALTHY, LedgerCalculator.computeBalanceStatus(Long.MAX_VALUE, 0L))
+        assertEquals(BalanceStatus.NEGATIVE, LedgerCalculator.computeBalanceStatus(0L, 100L))
+        assertEquals(BalanceStatus.WARNING, LedgerCalculator.computeBalanceStatus(100L, 80L))
+    }
+
+    @Test
+    fun computeMonthSummary_saturatesLargeSumsAndPercentsDoNotOverflow() {
+        val big = 9_000_000_000_000_000_000L
+        val transactions = listOf(
+            tx("big-1", TransactionType.INCOME, big, ts(today), "2026-12"),
+            tx("big-2", TransactionType.INCOME, big, ts(today), "2026-12")
+        )
+        val summary = LedgerCalculator.computeMonthSummary("2026-12", transactions)
+        assertEquals(Long.MAX_VALUE, summary.totalIncomeKurus)
+        assertEquals(0, summary.spentPercent)
+        assertEquals(100, summary.remainingPercent)
+
+        val maxSummary = MonthSummary("2026-12", Long.MAX_VALUE, 0L, 1)
+        assertEquals(0, maxSummary.spentPercent)
+        assertEquals(100, maxSummary.remainingPercent)
+        assertEquals(Long.MAX_VALUE, maxSummary.balanceKurus)
+    }
 }

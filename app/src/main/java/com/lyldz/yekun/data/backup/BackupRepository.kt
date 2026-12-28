@@ -9,8 +9,11 @@ import com.lyldz.yekun.data.db.YekunDatabase
 import com.lyldz.yekun.domain.AppThemeMode
 import com.lyldz.yekun.domain.CurrencyOption
 import com.lyldz.yekun.domain.DefaultTags
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.withContext
 import java.time.Instant
 import java.util.Locale
 
@@ -60,11 +63,15 @@ class BackupRepository(
     }
 
     suspend fun exportBackupJson(appVersion: String = BuildConfig.VERSION_NAME): String =
-        BackupValidator.encode(buildBackupPayload(appVersion))
+        withContext(Dispatchers.Default) {
+            BackupValidator.encode(buildBackupPayload(appVersion))
+        }
 
-    fun parseAndPreview(rawJson: String): Result<Pair<YekunBackupPayload, BackupPreview>> =
-        BackupValidator.decodeAndValidate(rawJson).map { payload ->
-            payload to BackupValidator.buildPreview(payload)
+    suspend fun parseAndPreview(rawJson: String): Result<Pair<YekunBackupPayload, BackupPreview>> =
+        withContext(Dispatchers.Default) {
+            BackupValidator.decodeAndValidate(rawJson).map { payload ->
+                payload to BackupValidator.buildPreview(payload)
+            }
         }
 
     suspend fun restore(
@@ -73,12 +80,22 @@ class BackupRepository(
         applySettings: Boolean = false
     ): Result<RestoreResult> {
         val result = restoreAtomic(payload, mode)
-        result.onSuccess {
-            if (applySettings) {
-                applySettingsFromPayload(payload)
-            }
+        if (result.isFailure || !applySettings) return result
+        val base = result.getOrThrow()
+        return try {
+            applySettingsFromPayload(payload)
+            Result.success(base)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Result.success(
+                base.copy(
+                    settingsApplied = false,
+                    warning = "Veriler geri yüklendi, ancak ayarlar uygulanamadı: " +
+                        (e.message ?: "bilinmeyen hata")
+                )
+            )
         }
-        return result
     }
 
     internal suspend fun restoreAtomic(
@@ -171,7 +188,12 @@ class BackupRepository(
         val existingTransactions = dao.getAllTransactionsOnce()
         val existingUuids = existingTransactions.map { it.uuid }.toMutableSet()
         val existingFingerprints = existingTransactions.map { tx ->
-            Triple(tx.timestampMillis, tx.amountKurus, tx.tagName.trim().lowercase())
+            MergeFingerprint(
+                timestampMillis = tx.timestampMillis,
+                amountKurus = tx.amountKurus,
+                type = tx.type.uppercase(Locale.ROOT),
+                tagName = tx.tagName.trim().lowercase(Locale.ROOT)
+            )
         }.toMutableSet()
 
         var insertedTags = 0
@@ -207,10 +229,11 @@ class BackupRepository(
 
         payload.transactions.forEach { dto ->
             val rawTagName = dto.tagName.trim()
-            val fingerprint = Triple(
-                dto.timestampMillis,
-                dto.amountKurus,
-                rawTagName.lowercase()
+            val fingerprint = MergeFingerprint(
+                timestampMillis = dto.timestampMillis,
+                amountKurus = dto.amountKurus,
+                type = dto.type.uppercase(Locale.ROOT),
+                tagName = rawTagName.lowercase(Locale.ROOT)
             )
             if (dto.uuid in existingUuids || fingerprint in existingFingerprints) {
                 skippedTransactions++
@@ -298,13 +321,15 @@ class BackupRepository(
             }
         }
 
-        return uploadResult.onSuccess { meta ->
+        val meta = uploadResult.getOrElse { return Result.failure(it) }
+        return runCatching {
             backupPreferences.updateLastBackup(
                 fileId = meta.fileId,
                 epochMillis = parseDriveModifiedTime(meta.modifiedTimeIso)
                     ?: System.currentTimeMillis(),
                 sizeBytes = jsonBytesSize
             )
+            meta
         }
     }
 
@@ -319,26 +344,29 @@ class BackupRepository(
         )
 
         val downloadResult = driveClient.downloadBackup(accessToken, meta.fileId)
-        return downloadResult.mapCatching { jsonText ->
-            meta to jsonText
-        }.onSuccess { (_, jsonText) ->
-            val fallbackEpoch = backupPreferences.driveBackupState.first()
-                .driveLastBackupEpochMillis
-                .takeIf { it > 0L }
-                ?: System.currentTimeMillis()
+        val jsonText = downloadResult.getOrElse { return Result.failure(it) }
+        // Only record "last backup" metadata for a payload we can actually restore.
+        BackupValidator.decodeAndValidate(jsonText).getOrElse { return Result.failure(it) }
+        val fallbackEpoch = backupPreferences.driveBackupState.first()
+            .driveLastBackupEpochMillis
+            .takeIf { it > 0L }
+            ?: System.currentTimeMillis()
+        return runCatching {
             backupPreferences.updateLastBackup(
                 fileId = meta.fileId,
                 epochMillis = parseDriveModifiedTime(meta.modifiedTimeIso) ?: fallbackEpoch,
                 sizeBytes = meta.sizeBytes.takeIf { it > 0L }
                     ?: jsonText.toByteArray(Charsets.UTF_8).size.toLong()
             )
+            meta to jsonText
         }
     }
 
     suspend fun refreshDriveMetadata(accessToken: String): Result<DriveBackupMetadata?> {
-        backupPreferences.setConnected(true)
         val result = driveClient.findLatestBackup(accessToken)
-        result.onSuccess { meta ->
+        val meta = result.getOrElse { return Result.failure(it) }
+        return runCatching {
+            backupPreferences.setConnected(true)
             if (meta != null) {
                 backupPreferences.updateLastBackup(
                     fileId = meta.fileId,
@@ -347,8 +375,8 @@ class BackupRepository(
                     sizeBytes = meta.sizeBytes
                 )
             }
+            meta
         }
-        return result
     }
 
     private fun parseDriveModifiedTime(iso: String?): Long? {
@@ -364,3 +392,10 @@ class BackupRepository(
         backupPreferences.clearDriveState()
     }
 }
+
+private data class MergeFingerprint(
+    val timestampMillis: Long,
+    val amountKurus: Long,
+    val type: String,
+    val tagName: String
+)

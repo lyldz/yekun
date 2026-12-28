@@ -4,18 +4,31 @@ import java.time.Instant
 import java.time.LocalDate
 import java.time.YearMonth
 import java.time.ZoneId
+import java.math.BigInteger
 
 object LedgerCalculator {
 
     fun computeBalanceStatus(incomeKurus: Long, expenseKurus: Long): BalanceStatus {
-        val remaining = incomeKurus - expenseKurus
+        val remaining = safeBalance(incomeKurus, expenseKurus)
         return when {
             incomeKurus == 0L && expenseKurus == 0L -> BalanceStatus.HEALTHY
             remaining <= 0L -> BalanceStatus.NEGATIVE
-            (remaining * 100L) / incomeKurus <= 20L -> BalanceStatus.WARNING
+            incomeKurus <= 0L -> BalanceStatus.NEGATIVE
+            BigInteger.valueOf(remaining)
+                .multiply(BigInteger.valueOf(100L))
+                .divide(BigInteger.valueOf(incomeKurus)) <= BigInteger.valueOf(20L) ->
+                BalanceStatus.WARNING
             else -> BalanceStatus.HEALTHY
         }
     }
+
+    private fun safeBalance(income: Long, expense: Long): Long = when {
+        income >= expense -> income - expense
+        else -> -kotlin.math.min(expense - income, Long.MAX_VALUE)
+    }
+
+    private fun saturatedAdd(a: Long, b: Long): Long =
+        if (a > Long.MAX_VALUE - b) Long.MAX_VALUE else a + b
 
     fun computeMonthSummary(
         monthKey: String,
@@ -27,9 +40,9 @@ object LedgerCalculator {
         for (tx in transactions) {
             if (tx.monthKey == monthKey) {
                 if (tx.type == TransactionType.INCOME) {
-                    income += tx.amountKurus
+                    income = saturatedAdd(income, tx.amountKurus)
                 } else {
-                    expense += tx.amountKurus
+                    expense = saturatedAdd(expense, tx.amountKurus)
                 }
                 count++
             }
@@ -87,8 +100,11 @@ object LedgerCalculator {
         var income = 0L
         var expense = 0L
         for (tx in transactions) {
-            if (tx.type == TransactionType.INCOME) income += tx.amountKurus
-            else expense += tx.amountKurus
+            if (tx.type == TransactionType.INCOME) {
+                income = saturatedAdd(income, tx.amountKurus)
+            } else {
+                expense = saturatedAdd(expense, tx.amountKurus)
+            }
         }
         return income to expense
     }
@@ -121,7 +137,7 @@ object LedgerCalculator {
         type: TransactionType = TransactionType.EXPENSE
     ): List<TagBreakdown> {
         val matching = transactions.filter { it.type == type }
-        val total = matching.sumOf { it.amountKurus }
+        val total = matching.fold(0L) { acc, tx -> saturatedAdd(acc, tx.amountKurus) }
         if (total <= 0L) return emptyList()
 
         val tagMap = tags.associateBy { it.id }
@@ -130,8 +146,13 @@ object LedgerCalculator {
             .groupBy { tx -> tx.tagId to tx.tagName.ifBlank { "Diğer" } }
             .map { (key, list) ->
                 val (tagId, tagName) = key
-                val sum = list.sumOf { it.amountKurus }
-                val percent = ((sum * 100L + total / 2L) / total).toInt().coerceIn(0, 100)
+                val sum = list.fold(0L) { acc, tx -> saturatedAdd(acc, tx.amountKurus) }
+                val percent = BigInteger.valueOf(sum)
+                    .multiply(BigInteger.valueOf(100L))
+                    .add(BigInteger.valueOf(total / 2L))
+                    .divide(BigInteger.valueOf(total))
+                    .toInt()
+                    .coerceIn(0, 100)
                 val fraction = (sum.toDouble() / total.toDouble()).toFloat().coerceIn(0f, 1f)
                 val colorHex = tagId?.let { tagMap[it]?.colorHex } ?: 0xFF94A3B8L
                 TagBreakdown(

@@ -1,6 +1,7 @@
 package com.lyldz.yekun.domain
 
 import java.time.LocalDate
+import java.math.BigInteger
 import java.util.UUID
 
 enum class TransactionType(val storageValue: String) {
@@ -79,18 +80,28 @@ data class MonthSummary(
     val totalExpenseKurus: Long,
     val transactionCount: Int
 ) {
-    val balanceKurus: Long get() = totalIncomeKurus - totalExpenseKurus
+    val balanceKurus: Long get() = safeBalance(totalIncomeKurus, totalExpenseKurus)
     val spentPercent: Int
         get() = if (totalIncomeKurus <= 0L) {
             if (totalExpenseKurus > 0L) 100 else 0
         } else {
-            ((totalExpenseKurus * 100L) / totalIncomeKurus).coerceIn(0L, 999L).toInt()
+            BigInteger.valueOf(totalExpenseKurus)
+                .multiply(BigInteger.valueOf(100L))
+                .divide(BigInteger.valueOf(totalIncomeKurus))
+                .toLong()
+                .coerceIn(0L, 999L)
+                .toInt()
         }
     val remainingPercent: Int
         get() = if (totalIncomeKurus <= 0L) {
             0
         } else {
-            ((balanceKurus * 100L) / totalIncomeKurus).coerceIn(0L, 100L).toInt()
+            BigInteger.valueOf(balanceKurus)
+                .multiply(BigInteger.valueOf(100L))
+                .divide(BigInteger.valueOf(totalIncomeKurus))
+                .toLong()
+                .coerceIn(0L, 100L)
+                .toInt()
         }
 }
 
@@ -111,7 +122,12 @@ data class DayGroup(
     val totalExpenseKurus: Long,
     val totalIncomeKurus: Long
 ) {
-    val netKurus: Long get() = totalIncomeKurus - totalExpenseKurus
+    val netKurus: Long get() = safeBalance(totalIncomeKurus, totalExpenseKurus)
+}
+
+private fun safeBalance(income: Long, expense: Long): Long = when {
+    income >= expense -> income - expense
+    else -> -kotlin.math.min(expense - income, Long.MAX_VALUE)
 }
 
 data class PeriodMeta(
@@ -126,13 +142,6 @@ data class UserSettings(
     val currency: CurrencyOption = CurrencyOption.TRY,
     val hapticsEnabled: Boolean = true,
     val quickStartDismissed: Boolean = false
-)
-
-data class BackupPayload(
-    val version: Int,
-    val exportedAtMillis: Long,
-    val tags: List<Tag>,
-    val transactions: List<Transaction>
 )
 
 object DefaultTags {
