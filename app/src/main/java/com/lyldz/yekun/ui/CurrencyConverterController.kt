@@ -24,9 +24,11 @@ internal class CurrencyConverterController(
     private val _state = MutableStateFlow(CurrencyConverterUiState())
     val state: StateFlow<CurrencyConverterUiState> = _state.asStateFlow()
     private var exchangeRatesJob: Job? = null
+    private var generation: Long = 0L
 
     /** Önce önbellek gösterilir; yoksa veya eskiyse kurlar ağdan yenilenir. */
     fun open(rawInput: String) {
+        val currentGeneration = ++generation
         val from = appCurrencyProvider().name
         _state.value = CurrencyConverterUiState(
             visible = true,
@@ -38,13 +40,14 @@ internal class CurrencyConverterController(
         exchangeRatesJob?.cancel()
         exchangeRatesJob = scope.launch {
             val cached = exchangeRateRepository.cachedRates()
+            if (currentGeneration != generation) return@launch
             if (cached != null) {
                 update {
                     it.copy(rates = cached.rates, fetchedAtMillis = cached.fetchedAtMillis)
                 }
             }
             if (exchangeRateRepository.isStale(cached)) {
-                fetchExchangeRates()
+                fetchExchangeRates(currentGeneration)
             } else {
                 update { it.copy(isRefreshing = false) }
             }
@@ -52,29 +55,36 @@ internal class CurrencyConverterController(
     }
 
     fun setAmount(amount: String) {
+        if (!_state.value.visible) return
         if (CurrencyConverter.isValidAmountInput(amount)) {
             update { it.copy(amountInput = amount, transferError = null) }
         }
     }
 
     fun setFrom(code: String) {
+        if (!_state.value.visible) return
         update { it.copy(fromCode = code, transferError = null) }
     }
 
     fun setTo(code: String) {
+        if (!_state.value.visible) return
         update { it.copy(toCode = code, transferError = null) }
     }
 
     fun swap() {
+        if (!_state.value.visible) return
         update { it.copy(fromCode = it.toCode, toCode = it.fromCode, transferError = null) }
     }
 
     fun refresh() {
+        if (!_state.value.visible) return
         if (exchangeRatesJob?.isActive == true) return
-        exchangeRatesJob = scope.launch { fetchExchangeRates() }
+        val currentGeneration = generation
+        exchangeRatesJob = scope.launch { fetchExchangeRates(currentGeneration) }
     }
 
     fun transfer() {
+        if (!_state.value.visible) return
         val converter = _state.value
         val appCurrency = appCurrencyProvider()
         if (converter.toCode != appCurrency.name) {
@@ -104,20 +114,24 @@ internal class CurrencyConverterController(
             return
         }
         exchangeRatesJob?.cancel()
+        generation += 1L
         _state.value = CurrencyConverterUiState()
         onTransferRawInput(rawInput)
         emitEffect(YekunUiEffect.HapticConfirm)
     }
 
     fun close() {
+        generation += 1L
         exchangeRatesJob?.cancel()
         _state.value = CurrencyConverterUiState()
     }
 
-    private suspend fun fetchExchangeRates() {
+    private suspend fun fetchExchangeRates(currentGeneration: Long) {
+        if (!_state.value.visible || currentGeneration != generation) return
         update { it.copy(isRefreshing = true, errorMessage = null) }
         exchangeRateRepository.refresh()
             .onSuccess { fresh ->
+                if (!_state.value.visible || currentGeneration != generation) return@onSuccess
                 update {
                     it.copy(
                         rates = fresh.rates,
@@ -128,6 +142,7 @@ internal class CurrencyConverterController(
                 }
             }
             .onFailure {
+                if (!_state.value.visible || currentGeneration != generation) return@onFailure
                 update {
                     it.copy(
                         isRefreshing = false,

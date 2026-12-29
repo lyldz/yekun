@@ -60,7 +60,30 @@ class YekunRepository(
     }
 
     suspend fun restoreTransaction(transaction: Transaction): Long {
-        return dao.insertTransaction(transaction.copy(id = 0L).toEntity())
+        val resolvedTag = resolveTagForRestore(transaction)
+        val restored = transaction.copy(
+            id = 0L,
+            tagId = resolvedTag?.id,
+            tagName = resolvedTag?.name ?: transaction.tagName
+        )
+        return dao.insertTransaction(restored.toEntity())
+    }
+
+    /**
+     * Undo may run after the original tag was deleted or replaced by a backup
+     * restore that generated new tag ids. Keep the link only when the tag id
+     * still refers to the same tag (or find the canonical tag by name);
+     * otherwise restore the transaction unlinked instead of violating the FK.
+     */
+    private suspend fun resolveTagForRestore(transaction: Transaction): TagEntity? {
+        if (transaction.tagId == null) return null
+        val tags = dao.getAllTagsOnce()
+        val currentTagName = transaction.tagName.trim()
+        val linked = tags.firstOrNull { it.id == transaction.tagId }
+        if (linked != null && linked.name.equals(currentTagName, ignoreCase = true)) {
+            return linked
+        }
+        return tags.firstOrNull { it.name.equals(currentTagName, ignoreCase = true) }
     }
 
     suspend fun updateTransaction(transaction: Transaction) {

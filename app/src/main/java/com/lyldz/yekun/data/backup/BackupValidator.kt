@@ -26,6 +26,17 @@ object BackupValidator {
             return fail("Yedek dosyası boş.")
         }
 
+        val root = try {
+            YekunBackupJson.parseToJsonElement(cleaned)
+        } catch (e: SerializationException) {
+            return fail("Yedek dosyası okunamadı veya bozuk JSON biçiminde.")
+        } catch (e: IllegalArgumentException) {
+            return fail("Yedek dosyası okunamadı veya bozuk JSON biçiminde.")
+        }
+        BackupJsonStrictGuard.validate(root)?.let { error ->
+            return fail(error)
+        }
+
         val payload = try {
             YekunBackupJson.decodeFromString<YekunBackupPayload>(cleaned)
         } catch (e: SerializationException) {
