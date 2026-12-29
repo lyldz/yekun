@@ -308,6 +308,90 @@ class UpdateRepositoryTest {
         assertFalse(updatesDir.listFiles().orEmpty().any { it.name.endsWith(".part") })
     }
 
+    @Test
+    fun downloadApk_rejectsNonHttpsDownloadUrl() = runBlocking {
+        val apkBytes = "fake-apk".toByteArray()
+        val release = releaseFor(apkBytes)
+        val insecureRelease = release.copy(
+            assets = listOf(
+                release.assets[0].copy(
+                    downloadUrl = release.assets[0].downloadUrl.replace("https://", "http://")
+                ),
+                release.assets[1]
+            )
+        )
+        val repo = repositoryForDownload(insecureRelease, apkBytes)
+
+        val result = repo.downloadApk(insecureRelease)
+
+        assertTrue(result.isFailure)
+        assertTrue(result.exceptionOrNull()?.message.orEmpty().contains("HTTPS"))
+        assertFalse(File(updatesDir, insecureRelease.apkFileName).exists())
+    }
+
+    @Test
+    fun downloadApk_verifiesRenamedApkPath() = runBlocking {
+        val apkBytes = "fake-apk".toByteArray()
+        val release = releaseFor(apkBytes)
+        var verifiedPath: String? = null
+        val repo = repositoryForDownload(
+            release = release,
+            apkBytes = apkBytes,
+            verifyApk = { file, _ -> verifiedPath = file.absolutePath }
+        )
+
+        val result = repo.downloadApk(release)
+
+        assertTrue(result.isSuccess)
+        assertNotNull(verifiedPath)
+        assertTrue(verifiedPath!!.endsWith(".apk"))
+        assertFalse(verifiedPath!!.endsWith(".part"))
+        assertEquals(File(updatesDir, release.apkFileName).absolutePath, verifiedPath)
+    }
+
+    @Test
+    fun downloadApk_packageVerificationFailureDeletesFiles() = runBlocking {
+        val apkBytes = "fake-apk".toByteArray()
+        val release = releaseFor(apkBytes)
+        val repo = repositoryForDownload(
+            release = release,
+            apkBytes = apkBytes,
+            verifyApk = { _, _ ->
+                throw UpdateException("İndirilen APK farklı bir uygulamaya ait.")
+            }
+        )
+
+        val result = repo.downloadApk(release)
+
+        assertTrue(result.isFailure)
+        assertTrue(result.exceptionOrNull()?.message.orEmpty().contains("farklı bir uygulamaya"))
+        assertFalse(File(updatesDir, release.apkFileName).exists())
+        assertFalse(File(updatesDir, "${release.apkFileName}.part").exists())
+    }
+
+    @Test
+    fun downloadApk_reusedApkVerificationFailureDeletesTarget() = runBlocking {
+        val apkBytes = "cached-fake-apk".toByteArray()
+        val release = releaseFor(apkBytes)
+        val target = File(updatesDir, release.apkFileName).apply { writeBytes(apkBytes) }
+        val apkRequests = AtomicInteger(0)
+        val repo = repositoryForDownload(
+            release = release,
+            apkBytes = apkBytes,
+            apkRequests = apkRequests,
+            verifyApk = { _, _ ->
+                throw UpdateException("İndirilen APK farklı bir uygulamaya ait.")
+            }
+        )
+
+        val result = repo.downloadApk(release)
+
+        assertTrue(result.isFailure)
+        assertTrue(result.exceptionOrNull()?.message.orEmpty().contains("farklı bir uygulamaya"))
+        assertFalse(target.exists())
+        assertEquals(0, apkRequests.get())
+    }
+
     private fun repositoryWithApi(responder: (Request) -> Response): UpdateRepository {
         val client = OkHttpClient.Builder()
             .addInterceptor { chain -> responder(chain.request()) }
@@ -417,7 +501,8 @@ class UpdateRepositoryTest {
         apkBytes: ByteArray,
         shaOverride: String? = null,
         apkStatusCode: Int = 200,
-        apkRequests: AtomicInteger = AtomicInteger(0)
+        apkRequests: AtomicInteger = AtomicInteger(0),
+        verifyApk: (File, LatestRelease) -> Unit = { _, _ -> }
     ): UpdateRepository {
         val shaHex = shaOverride ?: run {
             val temp = File(updatesDir, ".unused-temp").apply { writeBytes(apkBytes) }
@@ -465,7 +550,8 @@ class UpdateRepositoryTest {
             apiClient = client,
             downloadClient = client,
             currentVersionName = "100.02",
-            updatesDir = updatesDir
+            updatesDir = updatesDir,
+            verifyApk = verifyApk
         )
     }
 

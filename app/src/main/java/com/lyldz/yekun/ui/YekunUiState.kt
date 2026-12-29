@@ -18,6 +18,7 @@ import com.lyldz.yekun.domain.Transaction
 import com.lyldz.yekun.domain.TransactionType
 import com.lyldz.yekun.domain.UserSettings
 import java.math.BigDecimal
+import java.time.LocalDate
 
 enum class DrivePendingAction {
     CONNECT,
@@ -41,6 +42,7 @@ data class CurrencyConverterUiState(
 @Immutable
 data class YekunUiState(
     val settings: UserSettings = UserSettings(),
+    val today: LocalDate = LocalDate.now(),
     val selectedMonthKey: String = "",
     val activeMonthPillLabel: String = "",
     val lastTwelveMonthKeys: List<String> = emptyList(),
@@ -91,6 +93,7 @@ data class YekunUiState(
 }
 
 sealed interface YekunUiEvent {
+    data object RefreshCurrentDate : YekunUiEvent
     data class DigitPressed(val digit: Char) : YekunUiEvent
     data object CommaPressed : YekunUiEvent
     data object BackspacePressed : YekunUiEvent
@@ -152,8 +155,6 @@ sealed interface YekunUiEvent {
     data class SetReleaseNotesDialogVisible(val visible: Boolean) : YekunUiEvent
 
     data object RequestExportCsv : YekunUiEvent
-    data object RequestExportJson : YekunUiEvent
-    data class ImportBackupJson(val jsonText: String) : YekunUiEvent
     data object ResetAllData : YekunUiEvent
 
     data object RequestSafBackupSave : YekunUiEvent
@@ -181,7 +182,6 @@ sealed interface YekunUiEffect {
     data class ShowMessage(val message: String) : YekunUiEffect
     data class ShowUndoDelete(val transaction: Transaction, val message: String) : YekunUiEffect
     data class ShareCsv(val fileName: String, val content: String) : YekunUiEffect
-    data class ShareJson(val fileName: String, val content: String) : YekunUiEffect
     data class LaunchSafSave(
         val suggestedFileName: String,
         val jsonContent: String

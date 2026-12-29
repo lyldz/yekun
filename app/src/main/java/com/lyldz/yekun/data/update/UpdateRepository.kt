@@ -1,35 +1,26 @@
 package com.lyldz.yekun.data.update
 
 import android.content.Context
-import android.content.Intent
-import android.net.Uri
-import android.provider.Settings
-import androidx.core.content.FileProvider
 import com.lyldz.yekun.BuildConfig
+import com.lyldz.yekun.data.network.HttpClientFactory
+import com.lyldz.yekun.data.network.awaitResponse
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.Flow
-import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
-import okhttp3.Call
-import okhttp3.Callback
+import okhttp3.HttpUrl
+import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import okhttp3.OkHttpClient
 import okhttp3.Request
-import okhttp3.Response
 import java.io.File
 import java.io.FileOutputStream
-import java.io.IOException
-import java.util.concurrent.TimeUnit
-import kotlin.coroutines.resume
-import kotlin.coroutines.resumeWithException
 
 private const val RELEASES_LATEST_URL =
     "https://api.github.com/repos/lyldz/yekun/releases/latest"
 private const val WEB_RELEASES_URL = "https://github.com/lyldz/yekun/releases"
-private const val APK_MIME_TYPE = "application/vnd.android.package-archive"
 private const val UPDATE_DIR_NAME = "updates"
 private const val DOWNLOAD_BUFFER_BYTES = 16 * 1024
 private const val STORAGE_SAFETY_MARGIN_BYTES = 1024L * 1024L
@@ -54,13 +45,16 @@ val UpdateJson: Json = Json {
 class UpdateRepository(
     private val context: Context,
     private val preferences: UpdatePreferences = UpdatePreferences(context),
-    private val apiClient: OkHttpClient = defaultApiClient(),
-    private val downloadClient: OkHttpClient = defaultDownloadClient(),
+    private val apiClient: OkHttpClient = HttpClientFactory.apiClient(),
+    private val downloadClient: OkHttpClient = HttpClientFactory.downloadClient(),
     private val json: Json = UpdateJson,
     private val currentVersionName: String = BuildConfig.VERSION_NAME,
     private val releasesUrl: String = RELEASES_LATEST_URL,
     private val webReleasesUrl: String = WEB_RELEASES_URL,
-    private val updatesDir: File = File(context.filesDir, UPDATE_DIR_NAME)
+    private val updatesDir: File = File(context.filesDir, UPDATE_DIR_NAME),
+    private val verifyApk: (File, LatestRelease) -> Unit = { file, release ->
+        ApkPackageVerifier.verify(context, file, release)
+    }
 ) {
 
     val preferencesState: Flow<UpdatePreferencesState> = preferences.state
@@ -145,7 +139,12 @@ class UpdateRepository(
 
     private suspend fun fetchLatestReleaseTag(): String {
         val request = Request.Builder()
-            .url("${webReleasesUrl.trimEnd('/')}/latest")
+            .url(
+                requireHttpsUrl(
+                    "${webReleasesUrl.trimEnd('/')}/latest",
+                    "Güncelleme bilgisi alınamadı."
+                )
+            )
             .header("Accept", "text/html,application/xhtml+xml")
             .header("User-Agent", "Yekun-Android/${BuildConfig.VERSION_NAME}")
             .get()
@@ -205,6 +204,12 @@ class UpdateRepository(
             val target = File(updatesDir, release.apkFileName)
 
             if (target.isFile && target.length() > 0L && safeSha256Hex(target) == expectedSha) {
+                try {
+                    verifyApk(target, release)
+                } catch (error: Throwable) {
+                    target.delete()
+                    throw error
+                }
                 onProgress(target.length(), target.length())
                 target
             } else {
@@ -232,6 +237,7 @@ class UpdateRepository(
                     if (!temporary.renameTo(target)) {
                         throw UpdateException("Güncelleme dosyası kaydedilemedi.")
                     }
+                    verifyApk(target, release)
                     target
                 } catch (error: Throwable) {
                     temporary.delete()
@@ -242,35 +248,8 @@ class UpdateRepository(
         }
     }
 
-    fun createInstallIntent(apkFile: File): Intent {
-        val uri: Uri = FileProvider.getUriForFile(
-            context,
-            "${context.packageName}.fileprovider",
-            apkFile
-        )
-        return Intent(Intent.ACTION_VIEW).apply {
-            setDataAndType(uri, APK_MIME_TYPE)
-            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-        }
-    }
-
     fun canRequestPackageInstalls(): Boolean =
         context.packageManager.canRequestPackageInstalls()
-
-    fun createInstallPermissionIntent(): Intent =
-        Intent(
-            Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
-            Uri.parse("package:${context.packageName}")
-        ).apply {
-            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-        }
-
-    /** Deletes a downloaded APK after it has been handed to the system installer. */
-    fun deleteDownloadedApk(apkFile: File): Boolean {
-        val insideUpdateDir = apkFile.canonicalFile.parentFile == updatesDir.canonicalFile
-        return insideUpdateDir && apkFile.delete()
-    }
 
     /**
      * Removes stale APK/partial files from `filesDir/updates` after a check.
@@ -298,7 +277,7 @@ class UpdateRepository(
         accept: String = "application/json"
     ): String {
         val request = Request.Builder()
-            .url(url)
+            .url(requireHttpsUrl(url, failureMessage))
             .header("Accept", accept)
             .header("User-Agent", "Yekun-Android/${BuildConfig.VERSION_NAME}")
             .get()
@@ -320,7 +299,7 @@ class UpdateRepository(
         onProgress: (downloadedBytes: Long, totalBytes: Long) -> Unit
     ) {
         val request = Request.Builder()
-            .url(url)
+            .url(requireHttpsUrl(url, "Güncelleme indirilemedi."))
             .header("Accept", "application/octet-stream")
             .header("User-Agent", "Yekun-Android/${BuildConfig.VERSION_NAME}")
             .get()
@@ -354,39 +333,13 @@ class UpdateRepository(
         }
     }
 
+    private fun requireHttpsUrl(url: String, failureMessage: String): HttpUrl {
+        val parsed = url.toHttpUrlOrNull()
+        if (parsed == null || !parsed.isHttps) {
+            throw UpdateException("$failureMessage (adres HTTPS değil.)")
+        }
+        return parsed
+    }
+
     private fun safeSha256Hex(file: File): String? = runCatching { sha256Hex(file) }.getOrNull()
-
-    companion object {
-        fun defaultApiClient(): OkHttpClient = OkHttpClient.Builder()
-            .connectTimeout(10, TimeUnit.SECONDS)
-            .readTimeout(12, TimeUnit.SECONDS)
-            .callTimeout(12, TimeUnit.SECONDS)
-            .build()
-
-        fun defaultDownloadClient(): OkHttpClient = OkHttpClient.Builder()
-            .connectTimeout(15, TimeUnit.SECONDS)
-            .readTimeout(30, TimeUnit.SECONDS)
-            .callTimeout(0, TimeUnit.SECONDS)
-            .build()
-    }
 }
-
-private suspend fun Call.awaitResponse(): Response =
-    suspendCancellableCoroutine { continuation ->
-        continuation.invokeOnCancellation { cancel() }
-        enqueue(object : Callback {
-            override fun onFailure(call: Call, e: IOException) {
-                if (!continuation.isCancelled) {
-                    continuation.resumeWithException(e)
-                }
-            }
-
-            override fun onResponse(call: Call, response: Response) {
-                if (continuation.isCancelled) {
-                    response.close()
-                } else {
-                    continuation.resume(response)
-                }
-            }
-        })
-    }

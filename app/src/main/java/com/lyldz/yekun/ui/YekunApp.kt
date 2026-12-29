@@ -38,6 +38,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -49,6 +50,8 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.core.content.FileProvider
 import androidx.core.view.WindowCompat
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.lyldz.yekun.data.backup.DriveAuthManager
 import com.lyldz.yekun.data.backup.DriveAuthManager.DriveAuthOutcome
@@ -68,8 +71,10 @@ import com.lyldz.yekun.ui.screens.ReportBottomSheet
 import com.lyldz.yekun.ui.screens.SettingsScreen
 import com.lyldz.yekun.ui.theme.YekunAppTheme
 import com.lyldz.yekun.ui.theme.YekunTheme
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import java.io.File
 
 private val SheetSlideSpring = spring<IntOffset>(
@@ -83,6 +88,9 @@ fun YekunApp(
     modifier: Modifier = Modifier
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
+    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) {
+        viewModel.onEvent(YekunUiEvent.RefreshCurrentDate)
+    }
     YekunAppTheme(themeMode = state.settings.themeMode) {
         YekunAppContent(
             state = state,
@@ -116,23 +124,25 @@ private fun YekunAppContent(
 
     var pendingDriveAction by remember { mutableStateOf<DrivePendingAction?>(null) }
     var pendingDriveIsRetry by remember { mutableStateOf(false) }
-    var pendingSafContent by remember { mutableStateOf<String?>(null) }
+    var pendingSafFile by rememberSaveable { mutableStateOf<String?>(null) }
 
     val jsonImportLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.OpenDocument()
     ) { uri ->
         if (uri != null) {
-            val text = try {
-                context.contentResolver.openInputStream(uri)?.use { stream ->
-                    stream.bufferedReader(Charsets.UTF_8).readText()
+            scope.launch {
+                val text = withContext(Dispatchers.IO) {
+                    try {
+                        context.contentResolver.openInputStream(uri)?.use { stream ->
+                            stream.bufferedReader(Charsets.UTF_8).readText()
+                        }
+                    } catch (e: Exception) {
+                        null
+                    }
                 }
-            } catch (e: Exception) {
-                null
-            }
-            if (text != null) {
-                viewModel.onEvent(YekunUiEvent.SafBackupFileSelected(text))
-            } else {
-                scope.launch {
+                if (text != null) {
+                    viewModel.onEvent(YekunUiEvent.SafBackupFileSelected(text))
+                } else {
                     snackbarHostState.currentSnackbarData?.dismiss()
                     snackbarHostState.showSnackbar("Yedek dosyası okunamadı.")
                 }
@@ -143,27 +153,39 @@ private fun YekunAppContent(
     val safSaveLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.CreateDocument("application/json")
     ) { uri ->
-        val content = pendingSafContent
-        pendingSafContent = null
-        if (uri != null && content != null) {
-            val saved = try {
-                context.contentResolver.openOutputStream(uri)?.use { stream ->
-                    stream.bufferedWriter(Charsets.UTF_8).use { writer ->
-                        writer.write(content)
-                    }
-                } != null
-            } catch (e: Exception) {
-                false
-            }
+        val pendingPath = pendingSafFile
+        pendingSafFile = null
+        if (pendingPath != null) {
             scope.launch {
-                snackbarHostState.currentSnackbarData?.dismiss()
-                snackbarHostState.showSnackbar(
-                    if (saved) {
-                        "Yedek dosyaya kaydedildi."
-                    } else {
-                        "Yedek dosyaya kaydedilemedi."
+                val saved = withContext(Dispatchers.IO) {
+                    val pendingFile = File(pendingPath)
+                    try {
+                        if (uri == null || !pendingFile.isFile) {
+                            false
+                        } else {
+                            val content = pendingFile.readText(Charsets.UTF_8)
+                            context.contentResolver.openOutputStream(uri)?.use { stream ->
+                                stream.bufferedWriter(Charsets.UTF_8).use { writer ->
+                                    writer.write(content)
+                                }
+                            } != null
+                        }
+                    } catch (e: Exception) {
+                        false
+                    } finally {
+                        pendingFile.delete()
                     }
-                )
+                }
+                if (uri != null) {
+                    snackbarHostState.currentSnackbarData?.dismiss()
+                    snackbarHostState.showSnackbar(
+                        if (saved) {
+                            "Yedek dosyaya kaydedildi."
+                        } else {
+                            "Yedek dosyaya kaydedilemedi."
+                        }
+                    )
+                }
             }
         }
     }
@@ -267,15 +289,35 @@ private fun YekunAppContent(
                     content = effect.content,
                     mimeType = "text/csv"
                 )
-                is YekunUiEffect.ShareJson -> shareFile(
-                    context = context,
-                    fileName = effect.fileName,
-                    content = effect.content,
-                    mimeType = "application/json"
-                )
                 is YekunUiEffect.LaunchSafSave -> {
-                    pendingSafContent = effect.jsonContent
-                    safSaveLauncher.launch(effect.suggestedFileName)
+                    val pendingFile = withContext(Dispatchers.IO) {
+                        val file = File(context.cacheDir, "pending_saf_backup.json")
+                        try {
+                            file.writeText(effect.jsonContent, Charsets.UTF_8)
+                            file
+                        } catch (e: Exception) {
+                            file.delete()
+                            null
+                        }
+                    }
+                    if (pendingFile == null) {
+                        scope.launch {
+                            snackbarHostState.currentSnackbarData?.dismiss()
+                            snackbarHostState.showSnackbar("Yedek dosyası hazırlanamadı.")
+                        }
+                    } else {
+                        try {
+                            pendingSafFile = pendingFile.absolutePath
+                            safSaveLauncher.launch(effect.suggestedFileName)
+                        } catch (e: Exception) {
+                            pendingSafFile = null
+                            withContext(Dispatchers.IO) { pendingFile.delete() }
+                            scope.launch {
+                                snackbarHostState.currentSnackbarData?.dismiss()
+                                snackbarHostState.showSnackbar("Yedek dosyası açılamadı.")
+                            }
+                        }
+                    }
                 }
                 is YekunUiEffect.RequestDriveTokenRefresh -> {
                     launchDriveAuth(effect.pendingAction, isRetry = true)
@@ -560,23 +602,26 @@ private fun YekunAppContent(
     }
 }
 
-private fun shareFile(
+private suspend fun shareFile(
     context: Context,
     fileName: String,
     content: String,
     mimeType: String
 ) {
     try {
-        val exportDir = File(context.cacheDir, "exports")
-        if (!exportDir.exists()) {
-            exportDir.mkdirs()
-        }
         val safeName = fileName
             .substringAfterLast('/')
             .substringAfterLast('\\')
             .ifBlank { "yekun_paylasim.txt" }
-        val file = File(exportDir, safeName)
-        file.writeText(content, Charsets.UTF_8)
+        val file = withContext(Dispatchers.IO) {
+            val exportDir = File(context.cacheDir, "exports")
+            if (!exportDir.exists()) {
+                exportDir.mkdirs()
+            }
+            File(exportDir, safeName).apply {
+                writeText(content, Charsets.UTF_8)
+            }
+        }
 
         val uri = FileProvider.getUriForFile(
             context,

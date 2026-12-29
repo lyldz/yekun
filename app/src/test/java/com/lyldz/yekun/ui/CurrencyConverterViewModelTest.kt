@@ -1,6 +1,9 @@
 package com.lyldz.yekun.ui
 
 import android.content.Context
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.ViewModelProvider
+import androidx.lifecycle.ViewModelStore
 import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
 import com.lyldz.yekun.data.SettingsDataStore
@@ -45,6 +48,7 @@ class CurrencyConverterViewModelTest {
 
     private lateinit var context: Context
     private lateinit var database: YekunDatabase
+    private lateinit var viewModelStore: ViewModelStore
     private val collector = CoroutineScope(Job() + Dispatchers.Unconfined)
 
     @Volatile
@@ -55,12 +59,14 @@ class CurrencyConverterViewModelTest {
         Dispatchers.setMain(UnconfinedTestDispatcher())
         context = ApplicationProvider.getApplicationContext()
         database = Room.inMemoryDatabaseBuilder(context, YekunDatabase::class.java).build()
+        viewModelStore = ViewModelStore()
         ExchangeRatePreferences(context).clear()
         online = true
     }
 
     @After
     fun tearDown() {
+        viewModelStore.clear()
         collector.cancel()
         database.close()
         Dispatchers.resetMain()
@@ -167,17 +173,23 @@ class CurrencyConverterViewModelTest {
             }
             .build()
         val settings = SettingsDataStore(context)
-        val viewModel = YekunViewModel(
-            repository = YekunRepository(database, settings),
-            backupRepository = BackupRepository(database, settings, BackupPreferences(context)),
-            updateRepository = UpdateRepository(
-                context = context,
-                preferences = UpdatePreferences(context),
-                apiClient = client,
-                downloadClient = client
-            ),
-            exchangeRateRepository = ExchangeRateRepository(context = context, client = client)
-        )
+        val factory = object : ViewModelProvider.Factory {
+            @Suppress("UNCHECKED_CAST")
+            override fun <T : ViewModel> create(modelClass: Class<T>): T {
+                return YekunViewModel(
+                    repository = YekunRepository(database, settings),
+                    backupRepository = BackupRepository(database, settings, BackupPreferences(context)),
+                    updateRepository = UpdateRepository(
+                        context = context,
+                        preferences = UpdatePreferences(context),
+                        apiClient = client,
+                        downloadClient = client
+                    ),
+                    exchangeRateRepository = ExchangeRateRepository(context = context, client = client)
+                ) as T
+            }
+        }
+        val viewModel = ViewModelProvider(viewModelStore, factory)[YekunViewModel::class.java]
         collector.launch { viewModel.state.collect {} }
         return viewModel
     }

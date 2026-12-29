@@ -61,17 +61,6 @@ data class TransactionEntity(
     val monthKey: String
 )
 
-data class MonthAggregateRow(
-    @ColumnInfo(name = "month_key")
-    val monthKey: String,
-    @ColumnInfo(name = "total_income")
-    val totalIncome: Long,
-    @ColumnInfo(name = "total_expense")
-    val totalExpense: Long,
-    @ColumnInfo(name = "tx_count")
-    val txCount: Int
-)
-
 fun TagEntity.toDomain(): Tag = Tag(
     id = id,
     name = name,

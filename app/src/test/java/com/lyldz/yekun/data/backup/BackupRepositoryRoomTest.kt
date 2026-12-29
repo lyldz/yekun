@@ -11,6 +11,7 @@ import com.lyldz.yekun.data.db.TagEntity
 import com.lyldz.yekun.data.db.TransactionEntity
 import com.lyldz.yekun.data.db.YekunDao
 import com.lyldz.yekun.data.db.YekunDatabase
+import com.lyldz.yekun.domain.AppThemeMode
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import okhttp3.MediaType.Companion.toMediaType
@@ -339,6 +340,50 @@ class BackupRepositoryRoomTest {
         assertEquals("gerçekten yeni", inserted.note)
         assertEquals("Yeni Etiket", inserted.tagName)
         assertEquals(newTag.id, inserted.tagId)
+    }
+
+    @Test
+    fun replaceAll_appliesLowercaseThemeModeCaseInsensitively() = runBlocking {
+        seedExisting()
+        val settings = SettingsDataStore(context)
+        val backup = payload().copy(themeMode = "buckwheat_light", glowEnabled = false)
+
+        val result = repository.restore(
+            payload = backup,
+            mode = BackupRestoreMode.REPLACE_ALL,
+            applySettings = true
+        )
+
+        assertTrue(result.isSuccess)
+        val current = settings.settings.first()
+        assertEquals(AppThemeMode.BUCKWHEAT_LIGHT, current.themeMode)
+        assertFalse(current.glowEnabled)
+    }
+
+    @Test
+    fun mergeMissing_sameFingerprintDifferentTypeIsInserted() = runBlocking {
+        seedExisting()
+
+        val backup = payload(
+            transactions = listOf(
+                dto(
+                    uuid = "income-same-fingerprint",
+                    amountKurus = 10000L,
+                    timestampMillis = 1000L,
+                    tagName = "Market",
+                    type = "INCOME"
+                )
+            )
+        )
+
+        val result = repository.restore(backup, BackupRestoreMode.MERGE_MISSING).getOrThrow()
+
+        assertEquals(BackupRestoreMode.MERGE_MISSING, result.mode)
+        assertEquals(1, result.insertedTransactions)
+        assertEquals(0, result.skippedTransactions)
+        val inserted = dao.getAllTransactionsOnce().first { it.uuid == "income-same-fingerprint" }
+        assertEquals("INCOME", inserted.type)
+        assertEquals(10000L, inserted.amountKurus)
     }
 
     @Test

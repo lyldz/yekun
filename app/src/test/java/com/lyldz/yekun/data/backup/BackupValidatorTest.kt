@@ -196,6 +196,58 @@ class BackupValidatorTest {
     }
 
     @Test
+    fun decodeAndValidate_rejectsDuplicateUuids() {
+        val result = BackupValidator.decodeAndValidate(
+            BackupValidator.encode(
+                validPayload(
+                    transactions = listOf(
+                        validTransaction(uuid = "ayni-uuid"),
+                        validTransaction(uuid = "ayni-uuid", monthKey = "2026-11")
+                    )
+                )
+            )
+        )
+        assertFailureContains(result, "uuid", "tekrar")
+    }
+
+    @Test
+    fun decodeAndValidate_rejectsUuidWithSurroundingWhitespace() {
+        listOf(" uuid-1", "uuid-1 ", " uuid-1 ").forEach { uuid ->
+            val result = BackupValidator.decodeAndValidate(
+                BackupValidator.encode(
+                    validPayload(transactions = listOf(validTransaction(uuid = uuid)))
+                )
+            )
+            assertFailureContains(result, "uuid", "boşluk")
+        }
+    }
+
+    @Test
+    fun decodeAndValidate_rejectsOutOfRangeMonth() {
+        listOf("2026-00", "2026-13", "2026-99").forEach { monthKey ->
+            val result = BackupValidator.decodeAndValidate(
+                BackupValidator.encode(
+                    validPayload(transactions = listOf(validTransaction(monthKey = monthKey)))
+                )
+            )
+            assertFailureContains(result, "YYYY-AA")
+        }
+    }
+
+    @Test
+    fun decodeAndValidate_rejectsUnsupportedCurrencyAndTheme() {
+        val badCurrency = BackupValidator.decodeAndValidate(
+            BackupValidator.encode(validPayload(currencyCode = "XYZ"))
+        )
+        assertFailureContains(badCurrency, "para birimi")
+
+        val badTheme = BackupValidator.decodeAndValidate(
+            BackupValidator.encode(validPayload().copy(themeMode = "NEON"))
+        )
+        assertFailureContains(badTheme, "tema")
+    }
+
+    @Test
     fun decodeAndValidate_rejectsBlankTagName() {
         listOf("", "   ").forEach { name ->
             val result = BackupValidator.decodeAndValidate(

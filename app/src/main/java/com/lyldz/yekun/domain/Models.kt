@@ -128,13 +128,6 @@ data class UserSettings(
     val quickStartDismissed: Boolean = false
 )
 
-data class BackupPayload(
-    val version: Int,
-    val exportedAtMillis: Long,
-    val tags: List<Tag>,
-    val transactions: List<Transaction>
-)
-
 object DefaultTags {
     val list: List<Tag> = listOf(
         Tag(name = "Market", colorHex = 0xFF34D399L, isDefault = true, sortOrder = 0),

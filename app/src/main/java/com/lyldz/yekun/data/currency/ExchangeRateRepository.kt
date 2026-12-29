@@ -2,25 +2,19 @@ package com.lyldz.yekun.data.currency
 
 import android.content.Context
 import com.lyldz.yekun.BuildConfig
+import com.lyldz.yekun.data.network.HttpClientFactory
+import com.lyldz.yekun.data.network.awaitResponse
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.first
-import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
-import okhttp3.Call
-import okhttp3.Callback
 import okhttp3.OkHttpClient
 import okhttp3.Request
-import okhttp3.Response
-import java.io.IOException
 import java.math.BigDecimal
-import java.util.concurrent.TimeUnit
-import kotlin.coroutines.resume
-import kotlin.coroutines.resumeWithException
 
 private const val LATEST_RATES_URL = "https://open.er-api.com/v6/latest/TRY"
 private const val FALLBACK_RATES_URL = "https://api.exchangerate-api.com/v4/latest/TRY"
@@ -45,7 +39,7 @@ data class ExchangeRates(
 class ExchangeRateRepository(
     private val context: Context,
     private val preferences: ExchangeRatePreferences = ExchangeRatePreferences(context),
-    private val client: OkHttpClient = defaultClient(),
+    private val client: OkHttpClient = HttpClientFactory.ratesClient(),
     private val url: String = LATEST_RATES_URL,
     private val fallbackUrl: String = FALLBACK_RATES_URL,
     private val now: () -> Long = System::currentTimeMillis
@@ -152,32 +146,4 @@ class ExchangeRateRepository(
 
     private fun JsonObject.string(key: String): String? =
         (this[key] as? JsonPrimitive)?.takeIf { it.isString }?.content
-
-    companion object {
-        fun defaultClient(): OkHttpClient = OkHttpClient.Builder()
-            .connectTimeout(10, TimeUnit.SECONDS)
-            .readTimeout(10, TimeUnit.SECONDS)
-            .callTimeout(10, TimeUnit.SECONDS)
-            .build()
-    }
 }
-
-private suspend fun Call.awaitResponse(): Response =
-    suspendCancellableCoroutine { continuation ->
-        continuation.invokeOnCancellation { cancel() }
-        enqueue(object : Callback {
-            override fun onFailure(call: Call, e: IOException) {
-                if (!continuation.isCancelled) {
-                    continuation.resumeWithException(e)
-                }
-            }
-
-            override fun onResponse(call: Call, response: Response) {
-                if (continuation.isCancelled) {
-                    response.close()
-                } else {
-                    continuation.resume(response)
-                }
-            }
-        })
-    }
