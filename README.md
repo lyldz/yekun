@@ -260,7 +260,7 @@ Ayarlar ekranındaki **Etiket Yönetimi** bölümünden etiket ekleyebilir, adı
 
 ## Yol Haritası
 
-Depoda belgelenmiş açık bir yol haritası bulunmamaktadır. Geliştirme geçmişi için [etiketlere](https://github.com/lyldz/yekun/tags) (`v100.01` – `v100.05`) ve commit geçmişine bakabilirsiniz.
+Depoda belgelenmiş açık bir yol haritası bulunmamaktadır. Geliştirme geçmişi için [etiketlere](https://github.com/lyldz/yekun/tags) (`v100.01` – `v100.06`) ve commit geçmişine bakabilirsiniz.
 
 ## Lisans
 
