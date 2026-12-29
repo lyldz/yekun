@@ -7,7 +7,9 @@ import com.lyldz.yekun.data.backup.BackupValidator
 import com.lyldz.yekun.data.backup.DriveBackupState
 import com.lyldz.yekun.data.backup.DriveClientException
 import com.lyldz.yekun.data.backup.YekunBackupPayload
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.combine
@@ -43,6 +45,9 @@ internal class BackupController(
     )
 
     private val _local = MutableStateFlow(LocalBackupControl())
+    private var restoreJob: Job? = null
+    private var driveRestoreJob: Job? = null
+    private var operationGeneration: Long = 0L
 
     val state: Flow<BackupUiState> = combine(
         backupRepository.driveBackupState,
@@ -80,9 +85,16 @@ internal class BackupController(
     }
 
     fun previewRestore(rawJson: String, source: String) {
+        val generation = beginOperation()
+        restoreJob?.cancel()
+        restoreJob = null
+        driveRestoreJob?.cancel()
+        driveRestoreJob = null
+        _local.update { it.copy(isDriveBusy = false, driveBusyMessage = null) }
         scope.launch {
             backupRepository.parseAndPreview(rawJson)
                 .onSuccess { (payload, preview) ->
+                    if (generation != operationGeneration) return@onSuccess
                     _local.update {
                         it.copy(
                             pendingRestorePayload = payload,
@@ -92,6 +104,7 @@ internal class BackupController(
                     }
                 }
                 .onFailure { err ->
+                    if (generation != operationGeneration) return@onFailure
                     emitEffect(
                         YekunUiEffect.ShowMessage(
                             err.message ?: "Yedek dosyası okunamadı."
@@ -123,40 +136,61 @@ internal class BackupController(
     }
 
     fun restoreFromDrive(accessToken: String, isRetry: Boolean) {
-        scope.launch {
+        val generation = beginOperation()
+        restoreJob?.cancel()
+        restoreJob = null
+        driveRestoreJob?.cancel()
+        driveRestoreJob = scope.launch {
             _local.update {
                 it.copy(
                     isDriveBusy = true,
                     driveBusyMessage = "Google Drive'dan yedek indiriliyor..."
                 )
             }
-            backupRepository.downloadBackupFromDrive(accessToken)
-                .onSuccess { (_, jsonText) ->
+            val download = backupRepository.downloadBackupFromDrive(accessToken)
+            if (generation != operationGeneration) return@launch
+            download.onSuccess success@{ (_, jsonText) ->
+                if (generation != operationGeneration) return@success
+                _local.update {
+                    it.copy(isDriveBusy = false, driveBusyMessage = null)
+                }
+                val parsed = backupRepository.parseAndPreview(jsonText)
+                parsed.onSuccess parsed@{ (payload, preview) ->
+                    if (generation != operationGeneration) return@parsed
                     _local.update {
-                        it.copy(isDriveBusy = false, driveBusyMessage = null)
+                        it.copy(
+                            pendingRestorePayload = payload,
+                            pendingRestorePreview = preview,
+                            pendingRestoreSource = "Google Drive"
+                        )
                     }
-                    backupRepository.parseAndPreview(jsonText)
-                        .onSuccess { (payload, preview) ->
-                            _local.update {
-                                it.copy(
-                                    pendingRestorePayload = payload,
-                                    pendingRestorePreview = preview,
-                                    pendingRestoreSource = "Google Drive"
-                                )
-                            }
-                        }
-                        .onFailure { err ->
-                            emitEffect(
-                                YekunUiEffect.ShowMessage(
-                                    err.message ?: "Yedek dosyası okunamadı."
-                                )
-                            )
-                        }
+                }.onFailure parsedFailure@{ err ->
+                    if (generation != operationGeneration) return@parsedFailure
+                    emitEffect(
+                        YekunUiEffect.ShowMessage(
+                            err.message ?: "Yedek dosyası okunamadı."
+                        )
+                    )
                 }
-                .onFailure { err ->
-                    handleDriveError(err, isRetry, DrivePendingAction.RESTORE)
-                }
+            }.onFailure failure@{ err ->
+                if (err is CancellationException) return@failure
+                if (generation != operationGeneration) return@failure
+                handleDriveError(err, isRetry, DrivePendingAction.RESTORE)
+            }
         }
+    }
+
+    private fun beginOperation(): Long {
+        operationGeneration += 1L
+        return operationGeneration
+    }
+
+    private fun invalidateOperations() {
+        beginOperation()
+        restoreJob?.cancel()
+        restoreJob = null
+        driveRestoreJob?.cancel()
+        driveRestoreJob = null
     }
 
     private fun handleDriveError(
@@ -227,49 +261,56 @@ internal class BackupController(
             clearPendingRestore()
             return
         }
-        scope.launch {
-            backupRepository
-                .restore(
-                    payload = payload,
-                    mode = mode,
-                    applySettings = mode == BackupRestoreMode.REPLACE_ALL
-                )
-                .onSuccess { result ->
-                    _local.update {
-                        it.copy(
-                            pendingRestorePayload = null,
-                            pendingRestorePreview = null,
-                            pendingRestoreSource = null
-                        )
-                    }
-                    onRestoreSucceeded()
-                    emitEffect(YekunUiEffect.HapticConfirm)
-                    val message = when (result.mode) {
-                        BackupRestoreMode.REPLACE_ALL ->
-                            "${result.insertedTransactions} işlem geri yüklendi."
-                        BackupRestoreMode.MERGE_MISSING ->
-                            "${result.insertedTransactions} işlem geri yüklendi, " +
-                                "${result.skippedTransactions} mevcut kayıt atlandı."
-                    }
-                    emitEffect(YekunUiEffect.ShowMessage(message))
-                }
-                .onFailure { err ->
-                    clearPendingRestore()
-                    emitEffect(
-                        YekunUiEffect.ShowMessage(
-                            "Geri yükleme başarısız: ${err.message ?: "bilinmeyen hata"}"
-                        )
+        if (restoreJob?.isActive == true) return
+        val generation = beginOperation()
+        driveRestoreJob?.cancel()
+        driveRestoreJob = null
+        restoreJob = scope.launch {
+            val result = backupRepository.restore(
+                payload = payload,
+                mode = mode,
+                applySettings = mode == BackupRestoreMode.REPLACE_ALL
+            )
+            if (generation != operationGeneration) return@launch
+            result.onSuccess { restored ->
+                if (generation != operationGeneration) return@onSuccess
+                _local.update {
+                    it.copy(
+                        pendingRestorePayload = null,
+                        pendingRestorePreview = null,
+                        pendingRestoreSource = null
                     )
                 }
+                onRestoreSucceeded()
+                emitEffect(YekunUiEffect.HapticConfirm)
+                val message = when (restored.mode) {
+                    BackupRestoreMode.REPLACE_ALL ->
+                        "${restored.insertedTransactions} işlem geri yüklendi."
+                    BackupRestoreMode.MERGE_MISSING ->
+                        "${restored.insertedTransactions} işlem geri yüklendi, " +
+                            "${restored.skippedTransactions} mevcut kayıt atlandı."
+                }
+                emitEffect(YekunUiEffect.ShowMessage(message))
+            }.onFailure { err ->
+                if (err is CancellationException) return@onFailure
+                clearPendingRestore()
+                emitEffect(
+                    YekunUiEffect.ShowMessage(
+                        "Geri yükleme başarısız: ${err.message ?: "bilinmeyen hata"}"
+                    )
+                )
+            }
         }
     }
 
     fun cancelRestore() {
+        invalidateOperations()
         clearPendingRestore()
     }
 
     /** Veri sıfırlamada bekleyen geri yükleme ve Drive mesaj durumunu temizler. */
     fun reset() {
+        invalidateOperations()
         _local.value = LocalBackupControl()
     }
 

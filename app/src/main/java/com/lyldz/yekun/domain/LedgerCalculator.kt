@@ -65,11 +65,13 @@ object LedgerCalculator {
             HistoryFilter.ACTIVE_MONTH -> allTransactions.filter { it.monthKey == selectedMonthKey }
             HistoryFilter.LAST_7_DAYS -> {
                 val cutoff = today.minusDays(6).atStartOfDay(zoneId).toInstant().toEpochMilli()
-                allTransactions.filter { it.timestampMillis >= cutoff }
+                val upperBound = today.plusDays(1).atStartOfDay(zoneId).toInstant().toEpochMilli()
+                allTransactions.filter { it.timestampMillis >= cutoff && it.timestampMillis < upperBound }
             }
             HistoryFilter.LAST_14_DAYS -> {
                 val cutoff = today.minusDays(13).atStartOfDay(zoneId).toInstant().toEpochMilli()
-                allTransactions.filter { it.timestampMillis >= cutoff }
+                val upperBound = today.plusDays(1).atStartOfDay(zoneId).toInstant().toEpochMilli()
+                allTransactions.filter { it.timestampMillis >= cutoff && it.timestampMillis < upperBound }
             }
             HistoryFilter.ALL_TIME -> allTransactions
         }
@@ -182,7 +184,12 @@ object LedgerCalculator {
             )
         }
         HistoryFilter.ALL_TIME -> {
-            val earliest = allTransactions.minOfOrNull { it.timestampMillis }
+            val endOfTodayExclusive = today.plusDays(1).atStartOfDay(zoneId)
+                .toInstant()
+                .toEpochMilli()
+            val earliest = allTransactions
+                .filter { it.timestampMillis < endOfTodayExclusive }
+                .minOfOrNull { it.timestampMillis }
             if (earliest == null) {
                 PeriodMeta(
                     title = "Başlangıçtan Beri",
@@ -191,10 +198,11 @@ object LedgerCalculator {
                 )
             } else {
                 val startDate = Instant.ofEpochMilli(earliest).atZone(zoneId).toLocalDate()
+                val clampedStart = if (startDate.isAfter(today)) today else startDate
                 PeriodMeta(
                     title = "Başlangıçtan Beri",
-                    rangeLabel = "${PeriodHelper.formatShortDate(startDate)} – ${PeriodHelper.formatShortDate(today)}",
-                    elapsedDays = PeriodHelper.daysBetweenInclusive(startDate, today)
+                    rangeLabel = "${PeriodHelper.formatShortDate(clampedStart)} – ${PeriodHelper.formatShortDate(today)}",
+                    elapsedDays = PeriodHelper.daysBetweenInclusive(clampedStart, today)
                 )
             }
         }

@@ -31,7 +31,8 @@ data class AppVersion(val parts: List<Int>) : Comparable<AppVersion> {
      * Matches Yekün's versionCode convention: `100.02` -> `10002`.
      */
     val versionCode: Int
-        get() = parts.fold(0) { acc, part -> acc * 100 + part }
+        get() = computeVersionCode(parts)
+            ?: throw IllegalArgumentException("Sürüm kodu Int aralığını aşıyor: $normalized")
 
     override fun toString(): String = normalized
 
@@ -45,7 +46,21 @@ data class AppVersion(val parts: List<Int>) : Comparable<AppVersion> {
                 .map { it.toIntOrNull() ?: return null }
                 .takeIf { it.isNotEmpty() }
                 ?: return null
+            if (computeVersionCode(parts) == null) return null
             return AppVersion(parts)
+        }
+
+        /**
+         * Folds dotted segments into the integer versionCode convention while
+         * refusing values that do not fit into an `Int` instead of wrapping.
+         */
+        private fun computeVersionCode(parts: List<Int>): Int? {
+            var acc = 0L
+            for (part in parts) {
+                if (part < 0 || acc > (Int.MAX_VALUE - part) / 100L) return null
+                acc = acc * 100L + part
+            }
+            return acc.toInt()
         }
     }
 }
@@ -160,9 +175,9 @@ internal object AtomReleaseParser {
 }
 
 private val XML_ENTITY_REGEX =
-    Regex("&(#x[0-9a-fA-F]+|#[0-9]+|lt|gt|amp|quot|apos);")
+    Regex("&(#[xX][0-9a-fA-F]+|#[0-9]+|lt|gt|amp|quot|apos);")
 private val HTML_ENTITY_REGEX =
-    Regex("&(#x[0-9a-fA-F]+|#[0-9]+|[a-zA-Z][a-zA-Z0-9]+);")
+    Regex("&(#[xX][0-9a-fA-F]+|#[0-9]+|[a-zA-Z][a-zA-Z0-9]+);")
 
 private fun decodeXmlEntities(text: String): String =
     XML_ENTITY_REGEX.replace(text) { match ->
@@ -205,10 +220,13 @@ private fun decodeNumericEntity(entity: String): String? {
         entity.substring(1).toIntOrNull()
     } ?: return null
     if (!Character.isValidCodePoint(codePoint)) return null
+    if (codePoint == 0 || codePoint in 0xD800..0xDFFF) return null
     return String(Character.toChars(codePoint))
 }
 
 private val HTML_BREAK_REGEX = Regex("(?i)<br\\s*/?>")
+private val HTML_BLOCK_START_REGEX =
+    Regex("(?i)(?<!\\n)<(?:p|div|h[1-6]|ul|ol|blockquote|pre|tr|table)(?:\\s[^>]*)?>")
 private val HTML_BLOCK_END_REGEX =
     Regex("(?i)</(?:p|div|h[1-6]|ul|ol|blockquote|pre|tr|table)>")
 private val HTML_LIST_ITEM_START_REGEX = Regex("(?i)<li(?:\\s[^>]*)?>")
@@ -223,6 +241,7 @@ fun htmlToPlainText(html: String): String {
     val stripped = html
         .replace(HTML_BREAK_REGEX, "\n")
         .replace(HTML_BLOCK_END_REGEX, "\n")
+        .replace(HTML_BLOCK_START_REGEX, "\n")
         .replace(HTML_LIST_ITEM_START_REGEX, "\n• ")
         .replace(HTML_LIST_ITEM_END_REGEX, "")
         .replace(HTML_TABLE_CELL_END_REGEX, " ")
@@ -241,7 +260,7 @@ fun htmlToPlainText(html: String): String {
  * Returns a lowercase 64-character hex digest or null when malformed.
  */
 fun parseSha256File(content: String): String? {
-    val firstLine = content.lineSequence().firstOrNull()?.trim().orEmpty()
+    val firstLine = content.removePrefix("\uFEFF").lineSequence().firstOrNull()?.trim().orEmpty()
     if (firstLine.isEmpty()) return null
     val token = firstLine.split(Regex("\\s+")).firstOrNull()?.lowercase() ?: return null
     return token.takeIf { value ->
