@@ -1,6 +1,7 @@
 package com.lyldz.yekun.ui
 
 import android.app.Activity
+import android.content.ActivityNotFoundException
 import android.content.Context
 import android.content.ContextWrapper
 import android.content.Intent
@@ -324,17 +325,43 @@ private fun YekunAppContent(
                 }
                 is YekunUiEffect.InstallUpdate -> {
                     val apkFile = File(effect.apkPath)
-                    val uri = FileProvider.getUriForFile(
-                        context,
-                        "${context.packageName}.fileprovider",
-                        apkFile
-                    )
-                    val installIntent = Intent(Intent.ACTION_VIEW).apply {
-                        setDataAndType(uri, "application/vnd.android.package-archive")
-                        addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-                        addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                    if (!apkFile.isFile) {
+                        scope.launch {
+                            snackbarHostState.currentSnackbarData?.dismiss()
+                            snackbarHostState.showSnackbar(
+                                "Güncelleme dosyası bulunamadı. Lütfen yeniden indirin."
+                            )
+                        }
+                    } else {
+                        try {
+                            val uri = FileProvider.getUriForFile(
+                                context,
+                                "${context.packageName}.fileprovider",
+                                apkFile
+                            )
+                            val installIntent = Intent(Intent.ACTION_VIEW).apply {
+                                setDataAndType(uri, "application/vnd.android.package-archive")
+                                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                            }
+                            context.startActivity(installIntent)
+                        } catch (e: ActivityNotFoundException) {
+                            scope.launch {
+                                snackbarHostState.currentSnackbarData?.dismiss()
+                                snackbarHostState.showSnackbar("APK yükleyici bulunamadı.")
+                            }
+                        } catch (e: SecurityException) {
+                            scope.launch {
+                                snackbarHostState.currentSnackbarData?.dismiss()
+                                snackbarHostState.showSnackbar("Kurulum başlatma izni reddedildi.")
+                            }
+                        } catch (e: IllegalArgumentException) {
+                            scope.launch {
+                                snackbarHostState.currentSnackbarData?.dismiss()
+                                snackbarHostState.showSnackbar("Güncelleme dosyası paylaşılamadı.")
+                            }
+                        }
                     }
-                    context.startActivity(installIntent)
                 }
                 YekunUiEffect.OpenInstallPermissionSettings -> {
                     val permissionIntent = Intent(
@@ -343,7 +370,24 @@ private fun YekunAppContent(
                     ).apply {
                         addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
                     }
-                    context.startActivity(permissionIntent)
+                    try {
+                        context.startActivity(permissionIntent)
+                    } catch (e: ActivityNotFoundException) {
+                        scope.launch {
+                            snackbarHostState.currentSnackbarData?.dismiss()
+                            snackbarHostState.showSnackbar("Kurulum izni ayarları açılamadı.")
+                        }
+                    } catch (e: SecurityException) {
+                        scope.launch {
+                            snackbarHostState.currentSnackbarData?.dismiss()
+                            snackbarHostState.showSnackbar("Kurulum izni ayarlarına erişilemedi.")
+                        }
+                    } catch (e: IllegalArgumentException) {
+                        scope.launch {
+                            snackbarHostState.currentSnackbarData?.dismiss()
+                            snackbarHostState.showSnackbar("Kurulum izni ayarları açılamadı.")
+                        }
+                    }
                 }
                 YekunUiEffect.HapticConfirm -> {
                     if (viewModel.state.value.settings.hapticsEnabled) {

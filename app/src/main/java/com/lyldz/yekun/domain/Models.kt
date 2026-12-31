@@ -1,7 +1,15 @@
 package com.lyldz.yekun.domain
 
 import java.time.LocalDate
+import java.util.Locale
 import java.util.UUID
+
+const val MAX_TAG_NAME_LENGTH = 24
+
+private val TURKISH_LOCALE: Locale = Locale.forLanguageTag("tr-TR")
+
+fun normalizeTurkishTagName(name: String): String =
+    name.trim().lowercase(TURKISH_LOCALE)
 
 enum class TransactionType(val storageValue: String) {
     EXPENSE("EXPENSE"),

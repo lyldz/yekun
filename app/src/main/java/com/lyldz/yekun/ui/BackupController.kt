@@ -47,6 +47,8 @@ internal class BackupController(
     private val _local = MutableStateFlow(LocalBackupControl())
     private var restoreJob: Job? = null
     private var driveRestoreJob: Job? = null
+    private var driveBackupJob: Job? = null
+    private var driveConnectJob: Job? = null
     private var operationGeneration: Long = 0L
 
     val state: Flow<BackupUiState> = combine(
@@ -115,7 +117,13 @@ internal class BackupController(
     }
 
     fun backupToDrive(accessToken: String, isRetry: Boolean) {
-        scope.launch {
+        if (driveBackupJob?.isActive == true) return
+        val generation = beginOperation()
+        driveConnectJob?.cancel()
+        driveConnectJob = null
+        driveRestoreJob?.cancel()
+        driveRestoreJob = null
+        driveBackupJob = scope.launch {
             _local.update {
                 it.copy(
                     isDriveBusy = true,
@@ -124,12 +132,15 @@ internal class BackupController(
             }
             backupRepository.uploadBackupToDrive(accessToken)
                 .onSuccess {
+                    if (generation != operationGeneration) return@onSuccess
                     _local.update {
                         it.copy(isDriveBusy = false, driveBusyMessage = null)
                     }
                     emitEffect(YekunUiEffect.ShowMessage("Google Drive'a yedeklendi."))
                 }
                 .onFailure { err ->
+                    if (err is CancellationException) return@onFailure
+                    if (generation != operationGeneration) return@onFailure
                     handleDriveError(err, isRetry, DrivePendingAction.BACKUP)
                 }
         }
@@ -139,6 +150,10 @@ internal class BackupController(
         val generation = beginOperation()
         restoreJob?.cancel()
         restoreJob = null
+        driveBackupJob?.cancel()
+        driveBackupJob = null
+        driveConnectJob?.cancel()
+        driveConnectJob = null
         driveRestoreJob?.cancel()
         driveRestoreJob = scope.launch {
             _local.update {
@@ -191,6 +206,10 @@ internal class BackupController(
         restoreJob = null
         driveRestoreJob?.cancel()
         driveRestoreJob = null
+        driveBackupJob?.cancel()
+        driveBackupJob = null
+        driveConnectJob?.cancel()
+        driveConnectJob = null
     }
 
     private fun handleDriveError(
@@ -211,9 +230,16 @@ internal class BackupController(
     }
 
     fun connectDrive(accessToken: String) {
-        scope.launch {
+        if (driveConnectJob?.isActive == true) return
+        val generation = beginOperation()
+        driveBackupJob?.cancel()
+        driveBackupJob = null
+        driveRestoreJob?.cancel()
+        driveRestoreJob = null
+        driveConnectJob = scope.launch {
             backupRepository.refreshDriveMetadata(accessToken)
                 .onSuccess { meta ->
+                    if (generation != operationGeneration) return@onSuccess
                     _local.update { it.copy(isDriveBusy = false, driveBusyMessage = null) }
                     val message = if (meta != null) {
                         "Google Drive bağlandı. Mevcut yedek bulundu."
@@ -223,6 +249,8 @@ internal class BackupController(
                     emitEffect(YekunUiEffect.ShowMessage(message))
                 }
                 .onFailure { err ->
+                    if (err is CancellationException) return@onFailure
+                    if (generation != operationGeneration) return@onFailure
                     _local.update { it.copy(isDriveBusy = false, driveBusyMessage = null) }
                     emitEffect(
                         YekunUiEffect.ShowMessage(
@@ -234,7 +262,12 @@ internal class BackupController(
     }
 
     fun disconnectDrive() {
+        val pendingJobs = listOfNotNull(driveBackupJob, driveConnectJob, driveRestoreJob)
+        invalidateOperations()
+        val generation = operationGeneration
         scope.launch {
+            pendingJobs.forEach { it.join() }
+            if (generation != operationGeneration) return@launch
             backupRepository.clearDriveState()
             _local.update { it.copy(isDriveBusy = false, driveBusyMessage = null) }
             emitEffect(YekunUiEffect.ShowMessage("Google Drive bağlantısı kesildi."))

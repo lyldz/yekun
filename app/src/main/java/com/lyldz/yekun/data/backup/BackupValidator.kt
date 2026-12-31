@@ -2,6 +2,8 @@ package com.lyldz.yekun.data.backup
 
 import com.lyldz.yekun.domain.AppThemeMode
 import com.lyldz.yekun.domain.CurrencyOption
+import com.lyldz.yekun.domain.MAX_TAG_NAME_LENGTH
+import com.lyldz.yekun.domain.normalizeTurkishTagName
 import kotlinx.serialization.SerializationException
 import kotlinx.serialization.decodeFromString
 import kotlinx.serialization.encodeToString
@@ -125,9 +127,25 @@ object BackupValidator {
             }
         }
 
+        val seenTagNames = mutableSetOf<String>()
         payload.tags.forEachIndexed { index, tag ->
-            if (tag.name.trim().isEmpty()) {
-                return fail("Yedekteki ${index + 1}. etiket geçersiz: etiket adı boş olamaz.")
+            val rowNumber = index + 1
+            val trimmedName = tag.name.trim()
+            if (trimmedName.isEmpty()) {
+                return fail("Yedekteki $rowNumber. etiket geçersiz: etiket adı boş olamaz.")
+            }
+            if (trimmedName.length > MAX_TAG_NAME_LENGTH) {
+                return fail(
+                    "Yedekteki $rowNumber. etiket geçersiz: etiket adı en fazla " +
+                        "$MAX_TAG_NAME_LENGTH karakter olabilir."
+                )
+            }
+            val normalizedKey = normalizeTurkishTagName(trimmedName)
+            if (!seenTagNames.add(normalizedKey)) {
+                return fail(
+                    "Yedekteki $rowNumber. etiket geçersiz: \"$trimmedName\" etiketi " +
+                        "başka bir etiketle tekrar ediyor."
+                )
             }
         }
 

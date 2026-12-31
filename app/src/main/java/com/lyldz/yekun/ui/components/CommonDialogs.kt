@@ -54,6 +54,8 @@ import com.lyldz.yekun.domain.TransactionType
 import com.lyldz.yekun.domain.TurkishCurrencyFormatter
 import com.lyldz.yekun.ui.theme.YekunTheme
 
+private const val MAX_NOTE_LENGTH = 200
+
 @Composable
 fun AddTagDialog(
     onDismiss: () -> Unit,
@@ -195,7 +197,7 @@ fun QuickSalaryDialog(
                 OutlinedTextField(
                     value = raw,
                     onValueChange = { input ->
-                        raw = input.filter { it.isDigit() || it == ',' || it == '.' }
+                        raw = TurkishCurrencyFormatter.limitAmountInput(input)
                     },
                     label = { Text("Tutar ($currencySymbol)") },
                     placeholder = { Text("Örn. 45000") },
@@ -311,7 +313,7 @@ fun EditTransactionBottomSheet(
             OutlinedTextField(
                 value = rawAmount,
                 onValueChange = { input ->
-                    rawAmount = input.filter { it.isDigit() || it == ',' || it == '.' }
+                    rawAmount = TurkishCurrencyFormatter.limitAmountInput(input)
                 },
                 label = { Text("Tutar ($currencySymbol)") },
                 singleLine = true,
@@ -337,7 +339,7 @@ fun EditTransactionBottomSheet(
 
             OutlinedTextField(
                 value = note,
-                onValueChange = { note = it },
+                onValueChange = { note = it.take(MAX_NOTE_LENGTH) },
                 label = { Text("Not (isteğe bağlı)") },
                 singleLine = true,
                 modifier = Modifier.fillMaxWidth()

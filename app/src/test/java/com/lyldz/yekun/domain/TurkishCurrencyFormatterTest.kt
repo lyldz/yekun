@@ -112,4 +112,23 @@ class TurkishCurrencyFormatterTest {
         assertEquals("0,00", TurkishCurrencyFormatter.formatKurusPlain(0L))
         assertEquals("0,05", TurkishCurrencyFormatter.formatKurusPlain(5L))
     }
+
+    @Test
+    fun parseToKurus_safelyHandlesOverflowAndDigitLimits() {
+        assertEquals(999_999_999_999L, TurkishCurrencyFormatter.parseToKurus("9999999999,99"))
+        assertEquals(123456L, TurkishCurrencyFormatter.parseToKurus("000000000001234,56"))
+        assertEquals(0L, TurkishCurrencyFormatter.parseToKurus("10000000000"))
+        assertEquals(0L, TurkishCurrencyFormatter.parseToKurus("999999999999999999"))
+        assertEquals(0L, TurkishCurrencyFormatter.parseToKurus("99999999999999999999999999"))
+        assertEquals(0L, TurkishCurrencyFormatter.parseToKurus("12,345"))
+    }
+
+    @Test
+    fun limitAmountInput_enforcesDigitAndSingleSeparatorLimits() {
+        assertEquals("1234567890", TurkishCurrencyFormatter.limitAmountInput("12345678901234"))
+        assertEquals("12.34", TurkishCurrencyFormatter.limitAmountInput("12.345"))
+        assertEquals("12,34", TurkishCurrencyFormatter.limitAmountInput("12,3.45"))
+        assertEquals("12,34", TurkishCurrencyFormatter.limitAmountInput("abc12,3,4x"))
+        assertEquals("1234567890,99", TurkishCurrencyFormatter.limitAmountInput("1234567890,99"))
+    }
 }

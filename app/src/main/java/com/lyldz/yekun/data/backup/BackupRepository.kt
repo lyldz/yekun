@@ -9,6 +9,9 @@ import com.lyldz.yekun.data.db.YekunDatabase
 import com.lyldz.yekun.domain.AppThemeMode
 import com.lyldz.yekun.domain.CurrencyOption
 import com.lyldz.yekun.domain.DefaultTags
+import com.lyldz.yekun.domain.normalizeTurkishTagName
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
 import java.time.Instant
@@ -128,10 +131,10 @@ class BackupRepository(
                 insertedTags++
                 insertedId
             } else {
-                dao.findTagByName(normalizedName)?.id ?: 0L
+                findTagIdByTurkishName(normalizedName) ?: 0L
             }
             if (resolvedId > 0L) {
-                nameToTagId[normalizedName.lowercase(Locale.ROOT)] = resolvedId
+                nameToTagId[normalizeTurkishTagName(normalizedName)] = resolvedId
             }
         }
 
@@ -142,7 +145,7 @@ class BackupRepository(
                 uuid = dto.uuid.trim(),
                 type = dto.type.uppercase(Locale.ROOT),
                 amountKurus = dto.amountKurus,
-                tagId = nameToTagId[rawTagName.lowercase(Locale.ROOT)],
+                tagId = nameToTagId[normalizeTurkishTagName(rawTagName)],
                 tagName = rawTagName.ifBlank { "Diğer" },
                 note = dto.note,
                 timestampMillis = dto.timestampMillis,
@@ -165,7 +168,7 @@ class BackupRepository(
         val existingTags = dao.getAllTagsOnce()
         val nameToTagId = mutableMapOf<String, Long>()
         existingTags.forEach { tag ->
-            nameToTagId[tag.name.trim().lowercase(Locale.ROOT)] = tag.id
+            nameToTagId[normalizeTurkishTagName(tag.name)] = tag.id
         }
 
         val existingTransactions = dao.getAllTransactionsOnce()
@@ -174,7 +177,7 @@ class BackupRepository(
             TransactionFingerprint(
                 timestampMillis = tx.timestampMillis,
                 amountKurus = tx.amountKurus,
-                tagName = tx.tagName.trim().lowercase(Locale.ROOT),
+                tagName = normalizeTurkishTagName(tx.tagName),
                 type = tx.type.uppercase(Locale.ROOT)
             )
         }.toMutableSet()
@@ -184,7 +187,7 @@ class BackupRepository(
         payload.tags.forEach { tag ->
             val normalizedName = tag.name.trim()
             if (normalizedName.isEmpty()) return@forEach
-            val key = normalizedName.lowercase(Locale.ROOT)
+            val key = normalizeTurkishTagName(normalizedName)
             if (key in nameToTagId) return@forEach
 
             val insertedId = dao.insertTag(
@@ -199,7 +202,7 @@ class BackupRepository(
                 insertedTags++
                 insertedId
             } else {
-                dao.findTagByName(normalizedName)?.id ?: 0L
+                findTagIdByTurkishName(normalizedName) ?: 0L
             }
             if (resolvedId > 0L) {
                 nameToTagId[key] = resolvedId
@@ -216,7 +219,7 @@ class BackupRepository(
             val fingerprint = TransactionFingerprint(
                 timestampMillis = dto.timestampMillis,
                 amountKurus = dto.amountKurus,
-                tagName = rawTagName.lowercase(Locale.ROOT),
+                tagName = normalizeTurkishTagName(rawTagName),
                 type = dto.type.uppercase(Locale.ROOT)
             )
             if (uuid in existingUuids || fingerprint in existingFingerprints) {
@@ -224,7 +227,7 @@ class BackupRepository(
                 return@forEach
             }
 
-            val key = rawTagName.lowercase(Locale.ROOT)
+            val key = normalizeTurkishTagName(rawTagName)
             val tagId = nameToTagId[key]
             entities.add(
                 TransactionEntity(
@@ -304,6 +307,7 @@ class BackupRepository(
         }
 
         return uploadResult.onSuccess { meta ->
+            currentCoroutineContext().ensureActive()
             backupPreferences.updateLastBackup(
                 fileId = meta.fileId,
                 epochMillis = parseDriveModifiedTime(meta.modifiedTimeIso)
@@ -327,6 +331,7 @@ class BackupRepository(
         return downloadResult.mapCatching { jsonText ->
             meta to jsonText
         }.onSuccess { (_, jsonText) ->
+            currentCoroutineContext().ensureActive()
             val fallbackEpoch = backupPreferences.driveBackupState.first()
                 .driveLastBackupEpochMillis
                 .takeIf { it > 0L }
@@ -341,10 +346,12 @@ class BackupRepository(
     }
 
     suspend fun refreshDriveMetadata(accessToken: String): Result<DriveBackupMetadata?> {
+        currentCoroutineContext().ensureActive()
         backupPreferences.setConnected(true)
         val result = driveClient.findLatestBackup(accessToken)
         result.onSuccess { meta ->
             if (meta != null) {
+                currentCoroutineContext().ensureActive()
                 backupPreferences.updateLastBackup(
                     fileId = meta.fileId,
                     epochMillis = parseDriveModifiedTime(meta.modifiedTimeIso)
@@ -354,6 +361,11 @@ class BackupRepository(
             }
         }
         return result
+    }
+
+    private suspend fun findTagIdByTurkishName(name: String): Long? {
+        val key = normalizeTurkishTagName(name)
+        return dao.getAllTagsOnce().firstOrNull { normalizeTurkishTagName(it.name) == key }?.id
     }
 
     private fun parseDriveModifiedTime(iso: String?): Long? {

@@ -12,7 +12,10 @@ import com.lyldz.yekun.data.db.TransactionEntity
 import com.lyldz.yekun.data.db.YekunDao
 import com.lyldz.yekun.data.db.YekunDatabase
 import com.lyldz.yekun.domain.AppThemeMode
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
@@ -703,13 +706,135 @@ class BackupRepositoryRoomTest {
                     }
                 }
             }
-            assertTrue(
-                "Unique index index_transactions_uuid should exist after migration",
-                uniqueIndexFound
-            )
+        assertTrue(
+            "Unique index index_transactions_uuid should exist after migration",
+            uniqueIndexFound
+        )
         } finally {
             helper.close()
             context.deleteDatabase(dbName)
         }
+    }
+
+    @Test
+    fun mergeMissing_deduplicatesTurkishCaseVariantTagsAndFingerprints() = runBlocking {
+        val icecekId = dao.insertTag(
+            TagEntity(name = "İçecek", colorHex = 0xFF34D399L, isDefault = false, sortOrder = 0)
+        )
+        dao.insertTransaction(
+            TransactionEntity(
+                uuid = "tr-existing-1",
+                type = "EXPENSE",
+                amountKurus = 5000L,
+                tagId = icecekId,
+                tagName = "İçecek",
+                note = "su",
+                timestampMillis = 3000L,
+                monthKey = "2026-12"
+            )
+        )
+
+        val backup = payload(
+            tags = listOf(
+                BackupTagDto(name = "içecek", colorHex = 0xFF111111L, sortOrder = 1)
+            ),
+            transactions = listOf(
+                dto(
+                    uuid = "tr-dup-fingerprint",
+                    amountKurus = 5000L,
+                    timestampMillis = 3000L,
+                    tagName = "içecek"
+                ),
+                dto(
+                    uuid = "tr-new-linked",
+                    amountKurus = 7500L,
+                    timestampMillis = 4000L,
+                    tagName = "içecek"
+                )
+            )
+        )
+
+        val result = repository.restore(backup, BackupRestoreMode.MERGE_MISSING).getOrThrow()
+
+        assertEquals(0, result.insertedTags)
+        assertEquals(1, result.insertedTransactions)
+        assertEquals(1, result.skippedTransactions)
+        assertEquals(listOf("İçecek"), dao.getAllTagsOnce().map { it.name })
+        val inserted = dao.getAllTransactionsOnce().first { it.uuid == "tr-new-linked" }
+        assertEquals(icecekId, inserted.tagId)
+    }
+
+    @Test
+    fun replaceAll_linksTransactionsWithTurkishCaseVariantTagNames() = runBlocking {
+        val backup = payload(
+            tags = listOf(
+                BackupTagDto(name = "İçecek", colorHex = 0xFF34D399L, sortOrder = 0)
+            ),
+            transactions = listOf(
+                dto(
+                    uuid = "tr-replace-1",
+                    amountKurus = 4200L,
+                    timestampMillis = 5000L,
+                    tagName = "içecek"
+                )
+            )
+        )
+
+        val result = repository.restore(backup, BackupRestoreMode.REPLACE_ALL).getOrThrow()
+
+        assertEquals(1, result.insertedTags)
+        assertEquals(1, result.insertedTransactions)
+        val tag = dao.getAllTagsOnce().single()
+        val tx = dao.getAllTransactionsOnce().single()
+        assertEquals("İçecek", tag.name)
+        assertEquals(tag.id, tx.tagId)
+    }
+
+    @Test
+    fun uploadBackupToDrive_cancelledUploadDoesNotMarkDriveConnected() = runBlocking {
+        repository.clearDriveState()
+        val uploadStarted = CompletableDeferred<Unit>()
+        val allowFinish = CompletableDeferred<Unit>()
+        val driveClient = mockDriveClient { request ->
+            when {
+                request.method == "GET" && request.url.encodedPath == "/drive/v3/files" ->
+                    driveResponse(request, 200, """{"files":[]}""")
+                request.method == "POST" && request.url.encodedPath == "/upload/drive/v3/files" -> {
+                    uploadStarted.complete(Unit)
+                    runBlocking { allowFinish.await() }
+                    driveResponse(
+                        request,
+                        200,
+                        """{"id":"new-file","name":"yekun_backup_v1.json",""" +
+                            """"modifiedTime":"2026-03-04T05:06:07.000Z","size":"100"}"""
+                    )
+                }
+                else -> driveResponse(request, 500, "{}")
+            }
+        }
+        val driveRepository = BackupRepository(
+            database = database,
+            settingsDataStore = SettingsDataStore(context),
+            backupPreferences = backupPreferences,
+            driveClient = driveClient
+        )
+
+        var caughtCancellation = false
+        val job = launch(kotlinx.coroutines.Dispatchers.IO) {
+            try {
+                driveRepository.uploadBackupToDrive("test-token", "1.0.0")
+            } catch (_: CancellationException) {
+                caughtCancellation = true
+            }
+        }
+        uploadStarted.await()
+        job.cancel()
+        allowFinish.complete(Unit)
+        job.join()
+
+        assertTrue(caughtCancellation)
+        val state = backupPreferences.driveBackupState.first()
+        assertFalse(state.driveConnected)
+        assertEquals(null, state.driveFileId)
     }
 }

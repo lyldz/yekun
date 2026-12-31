@@ -15,8 +15,10 @@ import okhttp3.HttpUrl
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import okhttp3.OkHttpClient
 import okhttp3.Request
+import okhttp3.Response
 import java.io.File
 import java.io.FileOutputStream
+import java.util.Locale
 
 private const val RELEASES_LATEST_URL =
     "https://api.github.com/repos/lyldz/yekun/releases/latest"
@@ -24,6 +26,14 @@ private const val WEB_RELEASES_URL = "https://github.com/lyldz/yekun/releases"
 private const val UPDATE_DIR_NAME = "updates"
 private const val DOWNLOAD_BUFFER_BYTES = 16 * 1024
 private const val STORAGE_SAFETY_MARGIN_BYTES = 1024L * 1024L
+private const val MAX_REDIRECTS = 5
+private val ALLOWED_UPDATE_HOSTS = setOf(
+    "api.github.com",
+    "github.com",
+    "objects.githubusercontent.com",
+    "release-assets.githubusercontent.com"
+)
+private val REDIRECT_CODES = setOf(301, 302, 303, 307, 308)
 
 class UpdateException(message: String) : Exception(message)
 
@@ -138,30 +148,27 @@ class UpdateRepository(
     }
 
     private suspend fun fetchLatestReleaseTag(): String {
+        val failureMessage = "Güncelleme bilgisi alınamadı."
         val request = Request.Builder()
-            .url(
-                requireHttpsUrl(
-                    "${webReleasesUrl.trimEnd('/')}/latest",
-                    "Güncelleme bilgisi alınamadı."
-                )
-            )
+            .url(requireHttpsUrl("${webReleasesUrl.trimEnd('/')}/latest", failureMessage))
             .header("Accept", "text/html,application/xhtml+xml")
             .header("User-Agent", "Yekun-Android/${BuildConfig.VERSION_NAME}")
             .get()
             .build()
-        val call = apiClient.newCall(request)
-        val response = call.awaitResponse()
-        response.use { result ->
-            if (!result.isSuccessful) {
-                throw UpdateException("Güncelleme bilgisi alınamadı. (HTTP ${result.code})")
+        val response = executeWithValidatedRedirects(apiClient, request, failureMessage)
+        return withContext(Dispatchers.IO) {
+            response.use { result ->
+                if (!result.isSuccessful) {
+                    throw UpdateException("$failureMessage (HTTP ${result.code})")
+                }
+                val segments = result.request.url.pathSegments
+                val tagIndex = segments.indexOf("tag")
+                val tag = if (tagIndex >= 0) segments.getOrNull(tagIndex + 1) else null
+                if (tag.isNullOrBlank()) {
+                    throw UpdateException("Güncelleme sürümü okunamadı.")
+                }
+                tag
             }
-            val segments = result.request.url.pathSegments
-            val tagIndex = segments.indexOf("tag")
-            val tag = if (tagIndex >= 0) segments.getOrNull(tagIndex + 1) else null
-            if (tag.isNullOrBlank()) {
-                throw UpdateException("Güncelleme sürümü okunamadı.")
-            }
-            return tag
         }
     }
 
@@ -188,7 +195,8 @@ class UpdateRepository(
      */
     suspend fun downloadApk(
         release: LatestRelease,
-        onProgress: (downloadedBytes: Long, totalBytes: Long) -> Unit = { _, _ -> }
+        onProgress: (downloadedBytes: Long, totalBytes: Long) -> Unit = { _, _ -> },
+        onVerifying: () -> Unit = {}
     ): Result<File> = runCatching {
         withContext(Dispatchers.IO) {
             val apkAsset = release.apkAsset
@@ -204,6 +212,8 @@ class UpdateRepository(
             val target = File(updatesDir, release.apkFileName)
 
             if (target.isFile && target.length() > 0L && safeSha256Hex(target) == expectedSha) {
+                currentCoroutineContext().ensureActive()
+                onVerifying()
                 try {
                     verifyApk(target, release)
                 } catch (error: Throwable) {
@@ -227,6 +237,8 @@ class UpdateRepository(
                 temporary.delete()
                 try {
                     downloadToFile(apkAsset.downloadUrl, temporary, expectedSize, onProgress)
+                    currentCoroutineContext().ensureActive()
+                    onVerifying()
                     val actualSha = sha256Hex(temporary)
                     if (actualSha != expectedSha) {
                         throw UpdateException("İndirme doğrulanamadı (SHA-256 uyuşmuyor).")
@@ -256,7 +268,7 @@ class UpdateRepository(
      * The APK belonging to the currently offered release is preserved so a
      * verified download can be reused.
      */
-    private fun cleanupDownloadedApks(keepFileName: String?) {
+    private suspend fun cleanupDownloadedApks(keepFileName: String?) = withContext(Dispatchers.IO) {
         updatesDir.listFiles()?.forEach { file ->
             val isApkOrPartial = file.name.endsWith(".apk") || file.name.endsWith(".part")
             if (isApkOrPartial && file.name != keepFileName) {
@@ -282,13 +294,14 @@ class UpdateRepository(
             .header("User-Agent", "Yekun-Android/${BuildConfig.VERSION_NAME}")
             .get()
             .build()
-        val call = apiClient.newCall(request)
-        val response = call.awaitResponse()
-        response.use { result ->
-            if (!result.isSuccessful) {
-                throw UpdateException("$failureMessage (HTTP ${result.code})")
+        val response = executeWithValidatedRedirects(apiClient, request, failureMessage)
+        return withContext(Dispatchers.IO) {
+            response.use { result ->
+                if (!result.isSuccessful) {
+                    throw UpdateException("$failureMessage (HTTP ${result.code})")
+                }
+                result.body?.string() ?: throw UpdateException(failureMessage)
             }
-            return result.body?.string() ?: throw UpdateException(failureMessage)
         }
     }
 
@@ -298,14 +311,14 @@ class UpdateRepository(
         expectedSize: Long,
         onProgress: (downloadedBytes: Long, totalBytes: Long) -> Unit
     ) {
+        val failureMessage = "Güncelleme indirilemedi."
         val request = Request.Builder()
-            .url(requireHttpsUrl(url, "Güncelleme indirilemedi."))
+            .url(requireHttpsUrl(url, failureMessage))
             .header("Accept", "application/octet-stream")
             .header("User-Agent", "Yekun-Android/${BuildConfig.VERSION_NAME}")
             .get()
             .build()
-        val call = downloadClient.newCall(request)
-        val response = call.awaitResponse()
+        val response = executeWithValidatedRedirects(downloadClient, request, failureMessage)
         response.use { result ->
             if (!result.isSuccessful) {
                 throw UpdateException("Güncelleme indirilemedi (HTTP ${result.code}).")
@@ -333,10 +346,52 @@ class UpdateRepository(
         }
     }
 
+    private suspend fun executeWithValidatedRedirects(
+        client: OkHttpClient,
+        initialRequest: Request,
+        failureMessage: String
+    ): Response {
+        val noRedirectClient = client.newBuilder()
+            .followRedirects(false)
+            .followSslRedirects(false)
+            .build()
+        var currentRequest = initialRequest
+        repeat(MAX_REDIRECTS + 1) { attempt ->
+            requireHttpsUrl(currentRequest.url.toString(), failureMessage)
+            val response = noRedirectClient.newCall(currentRequest).awaitResponse()
+            if (response.code in REDIRECT_CODES) {
+                val location = response.header("Location")
+                response.close()
+                if (attempt >= MAX_REDIRECTS) {
+                    throw UpdateException("$failureMessage (çok fazla yönlendirme.)")
+                }
+                if (location.isNullOrBlank()) {
+                    throw UpdateException("$failureMessage (geçersiz yönlendirme.)")
+                }
+                val resolved = currentRequest.url.resolve(location)
+                    ?: throw UpdateException("$failureMessage (geçersiz yönlendirme.)")
+                val validated = requireHttpsUrl(resolved.toString(), failureMessage)
+                currentRequest = currentRequest.newBuilder().url(validated).build()
+            } else {
+                try {
+                    requireHttpsUrl(response.request.url.toString(), failureMessage)
+                } catch (error: Throwable) {
+                    response.close()
+                    throw error
+                }
+                return response
+            }
+        }
+        throw UpdateException("$failureMessage (çok fazla yönlendirme.)")
+    }
+
     private fun requireHttpsUrl(url: String, failureMessage: String): HttpUrl {
         val parsed = url.toHttpUrlOrNull()
         if (parsed == null || !parsed.isHttps) {
             throw UpdateException("$failureMessage (adres HTTPS değil.)")
+        }
+        if (parsed.host.lowercase(Locale.ROOT) !in ALLOWED_UPDATE_HOSTS) {
+            throw UpdateException("$failureMessage (izin verilmeyen alan adı: ${parsed.host}.)")
         }
         return parsed
     }

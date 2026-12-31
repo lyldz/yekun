@@ -4,5 +4,4 @@
     <include domain="database" path="yekun.db-wal" />
     <include domain="database" path="yekun.db-shm" />
     <include domain="file" path="datastore/yekun_settings.preferences_pb" />
-    <include domain="file" path="datastore/yekun_backup_prefs.preferences_pb" />
 </full-backup-content>

@@ -29,6 +29,7 @@ import java.time.Clock
 import java.time.LocalDate
 import java.time.LocalDateTime
 import java.time.YearMonth
+import java.time.format.DateTimeFormatter
 
 class YekunViewModel(
     private val repository: YekunRepository,
@@ -463,13 +464,13 @@ class YekunViewModel(
 
     private fun exportCsv() {
         val snapshot = state.value
-        val selectedMonthKey = _control.value.selectedMonthKey
+        val dateStr = LocalDate.now(clock).format(DateTimeFormatter.ISO_LOCAL_DATE)
         viewModelScope.launch {
             val csv = repository.exportCsv(
                 currencySymbol = snapshot.settings.currency.symbol,
                 transactionsOverride = null
             )
-            val fileName = "yekun_kasa_${selectedMonthKey}.csv"
+            val fileName = "yekun_tum_islemler_${dateStr}.csv"
             emitEffect(YekunUiEffect.ShareCsv(fileName = fileName, content = csv))
         }
     }
