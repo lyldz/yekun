@@ -25,12 +25,18 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -63,6 +69,13 @@ fun HistorySheet(
     val colors = YekunTheme.colors
     val currencySymbol = state.settings.currency.symbol
     val tagsById = remember(state.tags) { state.tags.associateBy { it.id } }
+    var searchExpanded by remember { mutableStateOf(state.historySearchQuery.isNotBlank()) }
+
+    LaunchedEffect(state.historySearchQuery) {
+        if (state.historySearchQuery.isNotBlank()) {
+            searchExpanded = true
+        }
+    }
 
     Box(
         modifier = modifier
@@ -77,9 +90,59 @@ fun HistorySheet(
         ) {
             HistoryHeader(
                 tagFilterName = state.historyTagFilterName,
+                searchExpanded = searchExpanded,
+                onToggleSearch = {
+                    if (searchExpanded) {
+                        searchExpanded = false
+                        onEvent(YekunUiEvent.SetHistorySearchQuery(""))
+                    } else {
+                        searchExpanded = true
+                    }
+                },
                 onClearTagFilter = { onEvent(YekunUiEvent.FilterHistoryByTag(null)) },
                 onClose = onClose
             )
+
+            if (searchExpanded) {
+                OutlinedTextField(
+                    value = state.historySearchQuery,
+                    onValueChange = { onEvent(YekunUiEvent.SetHistorySearchQuery(it)) },
+                    placeholder = { Text("Etiket, not veya tutar ara...") },
+                    singleLine = true,
+                    leadingIcon = {
+                        Icon(
+                            imageVector = Icons.Rounded.Search,
+                            contentDescription = null,
+                            tint = colors.mutedText
+                        )
+                    },
+                    trailingIcon = {
+                        if (state.historySearchQuery.isNotEmpty()) {
+                            Box(
+                                modifier = Modifier
+                                    .minimumInteractiveComponentSize()
+                                    .size(32.dp)
+                                    .clip(CircleShape)
+                                    .clickable(role = Role.Button) {
+                                        onEvent(YekunUiEvent.SetHistorySearchQuery(""))
+                                    },
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Close,
+                                    contentDescription = "Aramayı temizle",
+                                    tint = colors.mutedText,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                            }
+                        }
+                    },
+                    shape = RoundedCornerShape(16.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp, vertical = 4.dp)
+                )
+            }
 
             MonthSelectorRow(
                 monthKeys = state.lastTwelveMonthKeys,
@@ -117,6 +180,8 @@ fun HistorySheet(
 @Composable
 private fun HistoryHeader(
     tagFilterName: String?,
+    searchExpanded: Boolean,
+    onToggleSearch: () -> Unit,
     onClearTagFilter: () -> Unit,
     onClose: () -> Unit,
     modifier: Modifier = Modifier
@@ -128,7 +193,7 @@ private fun HistoryHeader(
             .fillMaxWidth()
             .padding(start = 16.dp, end = 16.dp, top = 10.dp, bottom = 4.dp),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(10.dp)
+        horizontalArrangement = Arrangement.spacedBy(8.dp)
     ) {
         Row(
             modifier = Modifier.weight(1f),
@@ -148,7 +213,7 @@ private fun HistoryHeader(
                         .weight(1f, fill = false)
                         .clip(RoundedCornerShape(50))
                         .background(colors.chipSelectedBg)
-                        .padding(start = 10.dp, end = 4.dp, top = 4.dp, bottom = 4.dp),
+                        .padding(start = 10.dp, end = 2.dp, top = 2.dp, bottom = 2.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(2.dp)
                 ) {
@@ -162,7 +227,8 @@ private fun HistoryHeader(
                     )
                     Box(
                         modifier = Modifier
-                            .size(24.dp)
+                            .minimumInteractiveComponentSize()
+                            .size(28.dp)
                             .clip(CircleShape)
                             .clickable(role = Role.Button, onClick = onClearTagFilter),
                         contentAlignment = Alignment.Center
@@ -178,6 +244,30 @@ private fun HistoryHeader(
             }
         }
 
+        Box(
+            modifier = Modifier
+                .minimumInteractiveComponentSize()
+                .size(40.dp)
+                .clip(CircleShape)
+                .background(if (searchExpanded) colors.chipSelectedBg else colors.chipUnselectedBg)
+                .then(
+                    if (!searchExpanded && colors.isOled) {
+                        Modifier.border(1.dp, colors.subtleBorder, CircleShape)
+                    } else {
+                        Modifier
+                    }
+                )
+                .clickable(role = Role.Button, onClick = onToggleSearch),
+            contentAlignment = Alignment.Center
+        ) {
+            Icon(
+                imageVector = Icons.Rounded.Search,
+                contentDescription = if (searchExpanded) "Aramayı kapat" else "İşlem ara",
+                tint = if (searchExpanded) colors.chipSelectedFg else colors.keyContent,
+                modifier = Modifier.size(20.dp)
+            )
+        }
+
         SheetCloseButton(onClick = onClose)
     }
 }
@@ -190,6 +280,7 @@ private fun SheetCloseButton(
     val colors = YekunTheme.colors
     Box(
         modifier = modifier
+            .minimumInteractiveComponentSize()
             .size(40.dp)
             .clip(CircleShape)
             .background(colors.chipUnselectedBg)
@@ -251,6 +342,7 @@ private fun MonthSelectorRow(
             val isSelected = isMonthFilterActive && monthKey == selectedMonthKey
             Box(
                 modifier = Modifier
+                    .minimumInteractiveComponentSize()
                     .height(36.dp)
                     .clip(RoundedCornerShape(50))
                     .background(if (isSelected) colors.chipSelectedBg else colors.chipUnselectedBg)
@@ -425,6 +517,7 @@ private fun HistoryFilterRow(
             val isSelected = filter == selectedFilter
             Box(
                 modifier = Modifier
+                    .minimumInteractiveComponentSize()
                     .height(34.dp)
                     .clip(RoundedCornerShape(50))
                     .background(if (isSelected) colors.chipSelectedBg else colors.chipUnselectedBg)

@@ -2,7 +2,6 @@ package com.lyldz.yekun.ui
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -10,6 +9,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
@@ -220,7 +220,11 @@ fun UpdatesSettingsSection(
                 modifier = Modifier
                     .fillMaxWidth()
                     .clip(RoundedCornerShape(14.dp))
-                    .clickable(role = Role.Switch) { onSetAutoCheck(!update.autoCheckEnabled) }
+                    .toggleable(
+                        value = update.autoCheckEnabled,
+                        role = Role.Switch,
+                        onValueChange = onSetAutoCheck
+                    )
                     .padding(vertical = 4.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(12.dp)
@@ -246,7 +250,7 @@ fun UpdatesSettingsSection(
                 }
                 Switch(
                     checked = update.autoCheckEnabled,
-                    onCheckedChange = onSetAutoCheck,
+                    onCheckedChange = null,
                     colors = SwitchDefaults.colors(
                         checkedThumbColor = colors.chipSelectedFg,
                         checkedTrackColor = colors.chipSelectedBg,

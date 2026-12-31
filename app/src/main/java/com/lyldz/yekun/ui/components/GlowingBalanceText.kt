@@ -9,7 +9,7 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -118,7 +118,7 @@ fun GlowingBalanceText(
         Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .height(86.dp)
+                .heightIn(min = 86.dp)
                 .graphicsLayer {
                     scaleX = pulseScale.value
                     scaleY = pulseScale.value
@@ -127,9 +127,7 @@ fun GlowingBalanceText(
         ) {
             if (useOledGlow) {
                 Canvas(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(86.dp)
+                    modifier = Modifier.matchParentSize()
                 ) {
                     val center = Offset(size.width / 2f, size.height / 2f)
                     val outerRadius = (size.width * 0.50f).coerceAtLeast(size.height * 1.4f)

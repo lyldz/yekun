@@ -35,8 +35,10 @@ import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -168,6 +170,7 @@ private fun CircleIconButton(
     val colors = YekunTheme.colors
     Box(
         modifier = modifier
+            .minimumInteractiveComponentSize()
             .size(40.dp)
             .clip(CircleShape)
             .background(colors.chipUnselectedBg)
@@ -198,6 +201,12 @@ private fun AmountField(
     // İmleç sıçramasın diye metin alanı kendi durumunu tutar; alan yalnızca sayfa açıkken yaşar.
     var value by remember {
         mutableStateOf(TextFieldValue(amountInput, TextRange(amountInput.length)))
+    }
+    LaunchedEffect(amountInput) {
+        if (value.text != amountInput) {
+            val cursor = value.selection.end.coerceIn(0, amountInput.length)
+            value = TextFieldValue(amountInput, TextRange(cursor))
+        }
     }
     OutlinedTextField(
         value = value,

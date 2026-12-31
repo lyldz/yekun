@@ -121,4 +121,24 @@ class CurrencyConverterControllerRegressionTest {
 
         assertEquals(CurrencyConverterUiState(), controller.state.value)
     }
+
+    @Test
+    fun selectingSameCurrencyOnEitherSide_swapsFromAndToInsteadOfMatching() = runTest {
+        scope = CoroutineScope(SupervisorJob() + StandardTestDispatcher(testScheduler))
+        val controller = controller()
+
+        controller.open("100")
+        advanceUntilIdle()
+        // Default: TRY -> USD
+        assertEquals("TRY", controller.state.value.fromCode)
+        assertEquals("USD", controller.state.value.toCode)
+
+        controller.setFrom("USD")
+        assertEquals("USD", controller.state.value.fromCode)
+        assertEquals("TRY", controller.state.value.toCode)
+
+        controller.setTo("USD")
+        assertEquals("TRY", controller.state.value.fromCode)
+        assertEquals("USD", controller.state.value.toCode)
+    }
 }

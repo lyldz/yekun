@@ -63,12 +63,24 @@ internal class CurrencyConverterController(
 
     fun setFrom(code: String) {
         if (!_state.value.visible) return
-        update { it.copy(fromCode = code, transferError = null) }
+        update {
+            if (code == it.toCode) {
+                it.copy(fromCode = code, toCode = it.fromCode, transferError = null)
+            } else {
+                it.copy(fromCode = code, transferError = null)
+            }
+        }
     }
 
     fun setTo(code: String) {
         if (!_state.value.visible) return
-        update { it.copy(toCode = code, transferError = null) }
+        update {
+            if (code == it.fromCode) {
+                it.copy(toCode = code, fromCode = it.toCode, transferError = null)
+            } else {
+                it.copy(toCode = code, transferError = null)
+            }
+        }
     }
 
     fun swap() {

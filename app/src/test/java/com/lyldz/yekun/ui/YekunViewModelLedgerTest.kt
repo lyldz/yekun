@@ -346,6 +346,73 @@ class YekunViewModelLedgerTest {
         assertEquals("yekun_tum_islemler_2026-12-24.csv", effect.fileName)
     }
 
+    @Test
+    fun historySearch_matchesTurkishCaseInsensitiveNoteTagAndAmountAndClearsOnClose() = runBlocking {
+        val viewModel = viewModel()
+        val ready = viewModel.await { it.isReady && it.tags.size == DefaultTags.list.size }
+        val market = ready.tags.first { it.name == "Market" }
+        val kirtasiye = ready.tags.first { it.name == "Kırtasiye" }
+
+        viewModel.onEvent(YekunUiEvent.SetHistorySheetVisible(true))
+        viewModel.onEvent(YekunUiEvent.TagSelected(market.id))
+        viewModel.onEvent(YekunUiEvent.SetDraftNote("İçecek alışverişi"))
+        viewModel.submit("145,50")
+        viewModel.await { it.totalTransactionCount == 1 }
+
+        viewModel.onEvent(YekunUiEvent.TagSelected(kirtasiye.id))
+        viewModel.onEvent(YekunUiEvent.SetDraftNote("Defter"))
+        viewModel.submit("75")
+        viewModel.await { it.totalTransactionCount == 2 }
+
+        // Turkish lowercase search for note starting with 'İ'
+        viewModel.onEvent(YekunUiEvent.SetHistorySearchQuery("içecek"))
+        val byNote = viewModel.await { it.historySearchQuery == "içecek" }
+        assertEquals(1, byNote.dayGroups.sumOf { it.transactions.size })
+        assertEquals(14550L, byNote.historyExpenseKurus)
+
+        // Turkish search for tag containing 'ı'
+        viewModel.onEvent(YekunUiEvent.SetHistorySearchQuery("KIRT"))
+        val byTag = viewModel.await { it.historySearchQuery == "KIRT" }
+        assertEquals(1, byTag.dayGroups.sumOf { it.transactions.size })
+        assertEquals("Kırtasiye", byTag.dayGroups.first().transactions.single().tagName)
+
+        // Amount search
+        viewModel.onEvent(YekunUiEvent.SetHistorySearchQuery("145,50"))
+        val byAmount = viewModel.await { it.historySearchQuery == "145,50" }
+        assertEquals(1, byAmount.dayGroups.sumOf { it.transactions.size })
+
+        // Closing History clears query
+        viewModel.onEvent(YekunUiEvent.SetHistorySheetVisible(false))
+        val closed = viewModel.await { !it.showHistorySheet && it.historySearchQuery.isEmpty() }
+        assertEquals(2, closed.dayGroups.sumOf { it.transactions.size })
+    }
+
+    @Test
+    fun submitWithQuickNoteAndCustomDate_persistsFieldsAndResetsDraftState() = runBlocking {
+        val viewModel = viewModel()
+        viewModel.await { it.isReady && it.tags.isNotEmpty() }
+
+        val customDate = java.time.LocalDate.of(2026, 12, 20)
+        viewModel.onEvent(YekunUiEvent.SetDraftNote("  Haftalık kahve  "))
+        viewModel.onEvent(YekunUiEvent.SetDraftDate(customDate))
+        viewModel.await { it.draftNote == "  Haftalık kahve  " && it.draftDate == customDate }
+
+        viewModel.submit("80")
+        val after = viewModel.await {
+            it.totalTransactionCount == 1 && it.draftNote.isEmpty() && it.draftDate == null
+        }
+        assertEquals("", after.draftNote)
+        assertNull(after.draftDate)
+
+        val saved = database.yekunDao().getAllTransactionsOnce().single()
+        assertEquals("Haftalık kahve", saved.note)
+        assertEquals(
+            customDate,
+            java.time.Instant.ofEpochMilli(saved.timestampMillis).atZone(ZoneId.of("UTC")).toLocalDate()
+        )
+        assertEquals("2026-12", saved.monthKey)
+    }
+
     private fun restoreBackupJson(): String {
         val backup = YekunBackupPayload(
             schemaVersion = 1,

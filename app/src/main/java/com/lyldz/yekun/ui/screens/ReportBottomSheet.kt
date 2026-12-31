@@ -23,6 +23,7 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -40,6 +41,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -222,6 +224,7 @@ private fun ReportHeader(
 
             Box(
                 modifier = Modifier
+                    .minimumInteractiveComponentSize()
                     .size(40.dp)
                     .clip(CircleShape)
                     .background(colors.chipUnselectedBg)
@@ -247,6 +250,7 @@ private fun ReportHeader(
         if (showResetPeriodChip) {
             Row(
                 modifier = Modifier
+                    .minimumInteractiveComponentSize()
                     .clip(RoundedCornerShape(50))
                     .background(colors.chipUnselectedBg)
                     .border(1.dp, colors.subtleBorder, RoundedCornerShape(50))
@@ -679,9 +683,9 @@ private fun ReportActionsRow(
             onClick = onShowPeriodSummary,
             modifier = Modifier
                 .weight(1f)
-                .height(50.dp),
+                .heightIn(min = 50.dp),
             shape = RoundedCornerShape(16.dp),
-            contentPadding = PaddingValues(horizontal = 8.dp)
+            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 10.dp)
         ) {
             Icon(
                 imageVector = YekunIcons.Summary,
@@ -693,7 +697,9 @@ private fun ReportActionsRow(
                 text = "Dönem Özeti",
                 style = MaterialTheme.typography.labelLarge,
                 fontWeight = FontWeight.SemiBold,
-                maxLines = 1
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+                textAlign = TextAlign.Center
             )
         }
 
@@ -701,9 +707,9 @@ private fun ReportActionsRow(
             onClick = onExportCsv,
             modifier = Modifier
                 .weight(1f)
-                .height(50.dp),
+                .heightIn(min = 50.dp),
             shape = RoundedCornerShape(16.dp),
-            contentPadding = PaddingValues(horizontal = 8.dp)
+            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 10.dp)
         ) {
             Icon(
                 imageVector = YekunIcons.Download,
@@ -715,7 +721,9 @@ private fun ReportActionsRow(
                 text = "CSV'ye Aktar",
                 style = MaterialTheme.typography.labelLarge,
                 fontWeight = FontWeight.SemiBold,
-                maxLines = 1
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+                textAlign = TextAlign.Center
             )
         }
     }
