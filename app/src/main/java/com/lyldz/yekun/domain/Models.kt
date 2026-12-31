@@ -148,6 +148,44 @@ object DefaultTags {
         Tag(name = "Diğer", colorHex = 0xFF94A3B8L, isDefault = true, sortOrder = 7)
     )
 
+    val incomeSuggestions: List<Pair<String, Long>> = listOf(
+        "Maaş" to 0xFF18E299L,
+        "Ek Gelir" to 0xFF34D399L,
+        "İade" to 0xFF38BDF8L,
+        "Hediye" to 0xFFFBBF24L,
+        "Diğer" to 0xFF94A3B8L
+    )
+
+    /**
+     * Gelir modu için Room şemasını değiştirmeden gelir odaklı etiket listesi üretir.
+     * Veritabanında aynı isimde etiket varsa onu kullanır; yoksa negatif sanal kimlikle öneri döner.
+     */
+    fun buildIncomeTags(dbTags: List<Tag>): List<Tag> {
+        val dbByKey = dbTags.associateBy { normalizeTurkishTagName(it.name) }
+        val seenKeys = mutableSetOf<String>()
+        val result = mutableListOf<Tag>()
+        incomeSuggestions.forEachIndexed { index, (name, colorHex) ->
+            val key = normalizeTurkishTagName(name)
+            seenKeys.add(key)
+            val existing = dbByKey[key]
+            result.add(
+                existing ?: Tag(
+                    id = -(index + 1L),
+                    name = name,
+                    colorHex = colorHex,
+                    isDefault = true,
+                    sortOrder = index
+                )
+            )
+        }
+        dbTags.filter { !it.isDefault }.forEach { custom ->
+            if (seenKeys.add(normalizeTurkishTagName(custom.name))) {
+                result.add(custom)
+            }
+        }
+        return result
+    }
+
     val customColorPalette: List<Long> = listOf(
         0xFF34D399L,
         0xFF38BDF8L,

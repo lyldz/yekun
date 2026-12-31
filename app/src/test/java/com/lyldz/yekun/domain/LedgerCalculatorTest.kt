@@ -266,4 +266,53 @@ class LedgerCalculatorTest {
         )
         assertTrue(result.isEmpty())
     }
+
+    @Test
+    fun reportPeriodSummary_matchesTagBreakdownTotalsForLast7DaysAndAllTime() {
+        val tags = listOf(
+            Tag(id = 1L, name = "Market", colorHex = 0xFF34D399L),
+            Tag(id = 2L, name = "Fatura", colorHex = 0xFF38BDF8L)
+        )
+        val transactions = listOf(
+            tx("old-nov", TransactionType.EXPENSE, 40000L, ts(LocalDate.of(2026, 11, 10), 12, 0), "2026-11", tagId = 2L, tagName = "Fatura"),
+            tx("early-dec", TransactionType.EXPENSE, 15000L, ts(LocalDate.of(2026, 12, 5), 10, 0), "2026-12", tagId = 1L, tagName = "Market"),
+            tx("recent-exp", TransactionType.EXPENSE, 25000L, ts(today, 11, 0), "2026-12", tagId = 1L, tagName = "Market"),
+            tx("recent-inc", TransactionType.INCOME, 100000L, ts(today, 9, 0), "2026-12", tagId = null, tagName = "Maaş")
+        )
+
+        val last7 = com.lyldz.yekun.ui.LedgerUiProjection.project(
+            transactions = transactions,
+            tags = tags,
+            settings = UserSettings(),
+            query = com.lyldz.yekun.ui.LedgerQuery(
+                selectedMonthKey = "2026-12",
+                currentDate = today,
+                selectedExpenseTagId = 1L,
+                selectedIncomeTagId = -1L,
+                historyFilter = HistoryFilter.LAST_7_DAYS,
+                historyTagFilter = null
+            )
+        )
+        assertEquals(last7.reportPeriodSummary.totalExpenseKurus, last7.reportTagBreakdown.sumOf { it.totalKurus })
+        assertEquals(25000L, last7.reportPeriodSummary.totalExpenseKurus)
+        assertEquals(100000L, last7.reportPeriodSummary.totalIncomeKurus)
+
+        val allTime = com.lyldz.yekun.ui.LedgerUiProjection.project(
+            transactions = transactions,
+            tags = tags,
+            settings = UserSettings(),
+            query = com.lyldz.yekun.ui.LedgerQuery(
+                selectedMonthKey = "2026-12",
+                currentDate = today,
+                selectedExpenseTagId = 1L,
+                selectedIncomeTagId = -1L,
+                historyFilter = HistoryFilter.ALL_TIME,
+                historyTagFilter = null
+            )
+        )
+        assertEquals(allTime.reportPeriodSummary.totalExpenseKurus, allTime.reportTagBreakdown.sumOf { it.totalKurus })
+        assertEquals(80000L, allTime.reportPeriodSummary.totalExpenseKurus)
+        assertEquals(100000L, allTime.reportPeriodSummary.totalIncomeKurus)
+        assertEquals(4, allTime.reportPeriodSummary.transactionCount)
+    }
 }

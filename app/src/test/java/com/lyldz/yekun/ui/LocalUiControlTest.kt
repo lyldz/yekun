@@ -47,8 +47,12 @@ class LocalUiControlTest {
     fun toLedgerQuery_reflectsEveryLedgerAffectingField() {
         assertNotEquals(base.toLedgerQuery(), base.copy(selectedMonthKey = "2026-11").toLedgerQuery())
         assertNotEquals(base.toLedgerQuery(), base.copy(currentDate = LocalDate.of(2026, 12, 25)).toLedgerQuery())
-        assertNotEquals(base.toLedgerQuery(), base.copy(selectedTagId = 1L).toLedgerQuery())
+        assertNotEquals(base.toLedgerQuery(), base.copy(selectedExpenseTagId = 1L).toLedgerQuery())
+        assertNotEquals(base.toLedgerQuery(), base.copy(selectedIncomeTagId = -1L).toLedgerQuery())
         assertNotEquals(base.toLedgerQuery(), base.copy(historyFilter = HistoryFilter.ALL_TIME).toLedgerQuery())
-        assertNotEquals(base.toLedgerQuery(), base.copy(historyTagFilterId = 2L).toLedgerQuery())
+        assertNotEquals(
+            base.toLedgerQuery(),
+            base.copy(historyTagFilter = HistoryTagFilter(tagId = 2L, tagName = "Fatura")).toLedgerQuery()
+        )
     }
 }

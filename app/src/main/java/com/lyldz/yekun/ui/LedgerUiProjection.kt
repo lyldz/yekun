@@ -1,11 +1,14 @@
 package com.lyldz.yekun.ui
 
+import com.lyldz.yekun.domain.DefaultTags
 import com.lyldz.yekun.domain.LedgerCalculator
+import com.lyldz.yekun.domain.MonthSummary
 import com.lyldz.yekun.domain.PeriodHelper
 import com.lyldz.yekun.domain.Tag
 import com.lyldz.yekun.domain.Transaction
 import com.lyldz.yekun.domain.TransactionType
 import com.lyldz.yekun.domain.UserSettings
+import com.lyldz.yekun.domain.normalizeTurkishTagName
 import java.time.YearMonth
 
 /** Defter verilerinden saf UI projeksiyonu üretir; state holder'lardan bağımsızdır. */
@@ -27,13 +30,23 @@ internal object LedgerUiProjection {
             expenseKurus = activeSummary.totalExpenseKurus
         )
 
-        val resolvedSelectedTagId = if (query.selectedTagId != null && tags.any { it.id == query.selectedTagId }) {
-            query.selectedTagId
-        } else {
-            tags.firstOrNull()?.id
+        val incomeTags = DefaultTags.buildIncomeTags(tags)
+        val resolvedSelectedExpenseTagId =
+            if (query.selectedExpenseTagId != null && tags.any { it.id == query.selectedExpenseTagId }) {
+                query.selectedExpenseTagId
+            } else {
+                tags.firstOrNull()?.id
+            }
+        val resolvedSelectedIncomeTagId = when {
+            query.selectedIncomeTagId != null &&
+                (incomeTags.any { it.id == query.selectedIncomeTagId } ||
+                    tags.any { it.id == query.selectedIncomeTagId }) -> query.selectedIncomeTagId
+            else -> incomeTags.firstOrNull()?.id
         }
 
-        val resolvedTagFilterId = query.historyTagFilterId?.takeIf { id -> tags.any { it.id == id } }
+        val resolvedTagFilter = query.historyTagFilter?.takeIf { filter ->
+            filter.tagId == null || tags.any { it.id == filter.tagId }
+        }
 
         val periodTransactionsUnfilteredByTag = LedgerCalculator.filterTransactions(
             allTransactions = transactions,
@@ -43,8 +56,27 @@ internal object LedgerUiProjection {
             today = today
         )
 
-        val filteredHistory = if (resolvedTagFilterId != null) {
-            periodTransactionsUnfilteredByTag.filter { it.tagId == resolvedTagFilterId }
+        val (reportIncome, reportExpense) = LedgerCalculator.computeTotals(periodTransactionsUnfilteredByTag)
+        val reportPeriodSummary = MonthSummary(
+            monthKey = query.selectedMonthKey,
+            totalIncomeKurus = reportIncome,
+            totalExpenseKurus = reportExpense,
+            transactionCount = periodTransactionsUnfilteredByTag.size
+        )
+        val reportBalanceStatus = LedgerCalculator.computeBalanceStatus(
+            incomeKurus = reportIncome,
+            expenseKurus = reportExpense
+        )
+
+        val filteredHistory = if (resolvedTagFilter != null) {
+            if (resolvedTagFilter.tagId != null) {
+                periodTransactionsUnfilteredByTag.filter { it.tagId == resolvedTagFilter.tagId }
+            } else {
+                val targetName = normalizeTurkishTagName(resolvedTagFilter.tagName.ifBlank { "Diğer" })
+                periodTransactionsUnfilteredByTag.filter { tx ->
+                    tx.tagId == null && normalizeTurkishTagName(tx.tagName.ifBlank { "Diğer" }) == targetName
+                }
+            }
         } else {
             periodTransactionsUnfilteredByTag
         }
@@ -71,11 +103,15 @@ internal object LedgerUiProjection {
             lastTwelveMonthKeys = monthKeys,
             twelveMonthSummaries = summaries,
             activeMonthSummary = activeSummary,
+            reportPeriodSummary = reportPeriodSummary,
             balanceStatus = balanceStatus,
+            reportBalanceStatus = reportBalanceStatus,
             tags = tags,
-            selectedTagId = resolvedSelectedTagId,
+            incomeTags = incomeTags,
+            selectedTagId = resolvedSelectedExpenseTagId,
+            selectedIncomeTagId = resolvedSelectedIncomeTagId,
             historyFilter = query.historyFilter,
-            historyTagFilterId = resolvedTagFilterId,
+            historyTagFilter = resolvedTagFilter,
             historyPeriodMeta = periodMeta,
             historyIncomeKurus = historyIncome,
             historyExpenseKurus = historyExpense,

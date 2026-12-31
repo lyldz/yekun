@@ -62,6 +62,7 @@ import com.lyldz.yekun.ui.components.GlowingBalanceText
 import com.lyldz.yekun.ui.components.TagChipRow
 import com.lyldz.yekun.ui.icons.YekunIcons
 import com.lyldz.yekun.ui.theme.YekunTheme
+import java.time.YearMonth
 
 @Composable
 fun MainCalculatorScreen(
@@ -172,8 +173,8 @@ private fun TopBalanceCard(
         )
 
         TagChipRow(
-            tags = state.tags,
-            selectedTagId = state.selectedTagId,
+            tags = state.activeTags,
+            selectedTagId = state.activeSelectedTagId,
             hapticsEnabled = state.settings.hapticsEnabled,
             onTagSelected = { tagId -> onEvent(YekunUiEvent.TagSelected(tagId)) },
             onAddTagClick = { onEvent(YekunUiEvent.SetAddTagDialogVisible(true)) },
@@ -196,76 +197,131 @@ private fun TopBar(
 ) {
     val colors = YekunTheme.colors
     val isNegative = state.balanceStatus == BalanceStatus.NEGATIVE
+    val currentMonthKey = remember(state.today) { PeriodHelper.monthKeyOf(state.today) }
+    val isOtherMonth = state.selectedMonthKey.isNotBlank() && state.selectedMonthKey != currentMonthKey
     val pillLabel = state.activeMonthPillLabel.ifBlank {
         PeriodHelper.monthYearLabel(state.selectedMonthKey)
     }
 
-    Row(
-        modifier = modifier
-            .fillMaxWidth()
-            .statusBarsPadding()
-            .padding(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 4.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.SpaceBetween
-    ) {
+    Column(modifier = modifier.fillMaxWidth()) {
         Row(
-            modifier = Modifier.weight(1f, fill = false),
+            modifier = Modifier
+                .fillMaxWidth()
+                .statusBarsPadding()
+                .padding(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 4.dp),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp)
+            horizontalArrangement = Arrangement.SpaceBetween
         ) {
             Row(
-                modifier = Modifier
-                    // Dar ekranlarda dönem çipi küçülür, düğmeler boyutunu korur.
-                    .weight(1f, fill = false)
-                    .clip(RoundedCornerShape(50))
-                    .background(if (isNegative) colors.warningPillContainer else colors.chipUnselectedBg)
-                    .then(
-                        if (!isNegative && colors.isOled) {
-                            Modifier.border(1.dp, colors.subtleBorder, RoundedCornerShape(50))
-                        } else {
-                            Modifier
-                        }
-                    )
-                    .clickable(role = Role.Button, onClick = onOpenHistory)
-                    .padding(horizontal = 12.dp, vertical = 8.dp),
+                modifier = Modifier.weight(1f, fill = false),
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                if (isNegative) {
-                    Box(
-                        modifier = Modifier
-                            .size(7.dp)
-                            .clip(CircleShape)
-                            .background(colors.warningPillContent)
+                Row(
+                    modifier = Modifier
+                        // Dar ekranlarda dönem çipi küçülür, düğmeler boyutunu korur.
+                        .weight(1f, fill = false)
+                        .clip(RoundedCornerShape(50))
+                        .background(
+                            when {
+                                isNegative -> colors.warningPillContainer
+                                isOtherMonth -> colors.glowWarning.copy(alpha = 0.14f)
+                                else -> colors.chipUnselectedBg
+                            }
+                        )
+                        .then(
+                            when {
+                                isOtherMonth -> Modifier.border(
+                                    1.5.dp,
+                                    colors.glowWarning,
+                                    RoundedCornerShape(50)
+                                )
+                                !isNegative && colors.isOled -> Modifier.border(
+                                    1.dp,
+                                    colors.subtleBorder,
+                                    RoundedCornerShape(50)
+                                )
+                                else -> Modifier
+                            }
+                        )
+                        .clickable(role = Role.Button, onClick = onOpenHistory)
+                        .padding(horizontal = 12.dp, vertical = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    if (isOtherMonth) {
+                        Icon(
+                            imageVector = YekunIcons.Calendar,
+                            contentDescription = "Farklı ay seçili",
+                            tint = colors.glowWarning,
+                            modifier = Modifier.size(14.dp)
+                        )
+                    } else if (isNegative) {
+                        Box(
+                            modifier = Modifier
+                                .size(7.dp)
+                                .clip(CircleShape)
+                                .background(colors.warningPillContent)
+                        )
+                    }
+                    Text(
+                        text = pillLabel,
+                        style = MaterialTheme.typography.labelLarge,
+                        color = when {
+                            isOtherMonth -> colors.glowWarning
+                            isNegative -> colors.warningPillContent
+                            else -> colors.chipUnselectedFg
+                        },
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
                     )
                 }
-                Text(
-                    text = pillLabel,
-                    style = MaterialTheme.typography.labelLarge,
-                    color = if (isNegative) colors.warningPillContent else colors.chipUnselectedFg,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
+
+                TopBarIconButton(
+                    icon = YekunIcons.Wallet,
+                    contentDescription = "Rapor ve bütçe",
+                    onClick = { onEvent(YekunUiEvent.SetReportSheetVisible(true)) }
+                )
+
+                TopBarIconButton(
+                    icon = YekunIcons.Exchange,
+                    contentDescription = "Döviz çevirici",
+                    onClick = { onEvent(YekunUiEvent.OpenCurrencyConverter) }
                 )
             }
 
             TopBarIconButton(
-                icon = YekunIcons.Wallet,
-                contentDescription = "Rapor ve bütçe",
-                onClick = { onEvent(YekunUiEvent.SetReportSheetVisible(true)) }
-            )
-
-            TopBarIconButton(
-                icon = YekunIcons.Exchange,
-                contentDescription = "Döviz çevirici",
-                onClick = { onEvent(YekunUiEvent.OpenCurrencyConverter) }
+                icon = Icons.Rounded.Settings,
+                contentDescription = "Ayarlar",
+                onClick = { onEvent(YekunUiEvent.SetSettingsVisible(true)) }
             )
         }
 
-        TopBarIconButton(
-            icon = Icons.Rounded.Settings,
-            contentDescription = "Ayarlar",
-            onClick = { onEvent(YekunUiEvent.SetSettingsVisible(true)) }
-        )
+        if (isOtherMonth) {
+            Row(
+                modifier = Modifier
+                    .align(Alignment.CenterHorizontally)
+                    .padding(bottom = 4.dp)
+                    .clip(RoundedCornerShape(50))
+                    .background(colors.glowWarning.copy(alpha = 0.14f))
+                    .border(1.dp, colors.glowWarning.copy(alpha = 0.6f), RoundedCornerShape(50))
+                    .clickable(role = Role.Button) {
+                        onEvent(YekunUiEvent.SelectMonth(PeriodHelper.monthKeyOf(YearMonth.from(state.today))))
+                    }
+                    .padding(horizontal = 12.dp, vertical = 4.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                Text(
+                    text = "Geçmiş aya kayıt ekliyorsunuz · Bugünkü aya dön",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = colors.glowWarning,
+                    fontWeight = FontWeight.SemiBold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+        }
     }
 }
 

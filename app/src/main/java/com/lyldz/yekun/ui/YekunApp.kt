@@ -558,14 +558,15 @@ private fun YekunAppContent(
                 tags = state.tags,
                 currencySymbol = state.settings.currency.symbol,
                 onDismiss = { viewModel.onEvent(YekunUiEvent.SetEditingTransaction(null)) },
-                onSave = { type, rawAmount, tagId, note ->
+                onSave = { type, rawAmount, tagId, note, timestampMillis ->
                     viewModel.onEvent(
                         YekunUiEvent.UpdateTransaction(
                             original = editingTransaction,
                             type = type,
                             rawAmount = rawAmount,
                             tagId = tagId,
-                            note = note
+                            note = note,
+                            timestampMillis = timestampMillis
                         )
                     )
                 },
@@ -576,21 +577,18 @@ private fun YekunAppContent(
         }
 
         if (state.showPeriodSummaryDialog) {
-            val (reportIncomeKurus, reportExpenseKurus) = remember(state.reportPeriodTransactions) {
-                LedgerCalculator.computeTotals(state.reportPeriodTransactions)
-            }
+            val reportSummary = state.reportPeriodSummary
             val summaryText = remember(
                 state.historyPeriodMeta,
-                reportIncomeKurus,
-                reportExpenseKurus,
+                reportSummary,
                 state.reportTagBreakdown,
                 state.settings.currency
             ) {
                 DataPortability.buildPeriodSummaryText(
                     periodTitle = state.historyPeriodMeta.title,
                     rangeLabel = state.historyPeriodMeta.rangeLabel,
-                    incomeKurus = reportIncomeKurus,
-                    expenseKurus = reportExpenseKurus,
+                    incomeKurus = reportSummary.totalIncomeKurus,
+                    expenseKurus = reportSummary.totalExpenseKurus,
                     breakdown = state.reportTagBreakdown,
                     currencySymbol = state.settings.currency.symbol
                 )
