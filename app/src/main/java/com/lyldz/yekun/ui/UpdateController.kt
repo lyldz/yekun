@@ -122,12 +122,18 @@ internal class UpdateController(
                     errorMessage = null
                 )
             }
-            val result = repository.downloadApk(release) { downloaded, total ->
-                if (total > 0L) {
-                    val fraction = (downloaded.toFloat() / total.toFloat()).coerceIn(0f, 1f)
-                    _session.update { it.copy(progress = fraction) }
+            val result = repository.downloadApk(
+                release = release,
+                onProgress = { downloaded, total ->
+                    if (total > 0L) {
+                        val fraction = (downloaded.toFloat() / total.toFloat()).coerceIn(0f, 1f)
+                        _session.update { it.copy(progress = fraction) }
+                    }
+                },
+                onVerifying = {
+                    _session.update { it.copy(phase = UpdatePhase.VERIFYING) }
                 }
-            }
+            )
             result.fold(
                 onSuccess = { file ->
                     _session.update {

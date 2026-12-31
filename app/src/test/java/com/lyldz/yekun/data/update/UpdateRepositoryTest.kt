@@ -248,7 +248,10 @@ class UpdateRepositoryTest {
         val progressCalls = AtomicInteger(0)
         val repo = repositoryForDownload(release, apkBytes)
 
-        val result = repo.downloadApk(release) { _, _ -> progressCalls.incrementAndGet() }
+        val result = repo.downloadApk(
+            release = release,
+            onProgress = { _, _ -> progressCalls.incrementAndGet() }
+        )
 
         assertTrue(result.isSuccess)
         val file = result.getOrThrow()
@@ -390,6 +393,177 @@ class UpdateRepositoryTest {
         assertTrue(result.exceptionOrNull()?.message.orEmpty().contains("farklı bir uygulamaya"))
         assertFalse(target.exists())
         assertEquals(0, apkRequests.get())
+    }
+
+    @Test
+    fun downloadApk_rejectsDisallowedHostUrl() = runBlocking {
+        val apkBytes = "fake-apk".toByteArray()
+        val release = releaseFor(apkBytes)
+        val disallowedRelease = release.copy(
+            assets = listOf(
+                release.assets[0].copy(
+                    downloadUrl = "https://example.com/${release.apkFileName}"
+                ),
+                release.assets[1]
+            )
+        )
+        val repo = repositoryForDownload(disallowedRelease, apkBytes)
+
+        val result = repo.downloadApk(disallowedRelease)
+
+        assertTrue(result.isFailure)
+        assertTrue(result.exceptionOrNull()?.message.orEmpty().contains("izin verilmeyen"))
+    }
+
+    @Test
+    fun downloadApk_followsAllowedHttpsRedirect() = runBlocking {
+        val apkBytes = "redirected-apk".toByteArray()
+        val release = releaseFor(apkBytes)
+        val shaHex = shaHexFor(apkBytes)
+        val requestedHosts = mutableListOf<String>()
+        val client = OkHttpClient.Builder()
+            .addInterceptor { chain ->
+                val request = chain.request()
+                requestedHosts += request.url.host
+                when {
+                    request.url.encodedPath.endsWith(".sha256") -> Response.Builder()
+                        .request(request)
+                        .protocol(Protocol.HTTP_1_1)
+                        .code(200)
+                        .message("OK")
+                        .body("$shaHex  ${release.apkFileName}\n".toResponseBody(TEXT))
+                        .build()
+
+                    request.url.host == "github.com" -> Response.Builder()
+                        .request(request)
+                        .protocol(Protocol.HTTP_1_1)
+                        .code(302)
+                        .message("Found")
+                        .header(
+                            "Location",
+                            "https://objects.githubusercontent.com/assets/${release.apkFileName}"
+                        )
+                        .body("".toResponseBody(TEXT))
+                        .build()
+
+                    request.url.host == "objects.githubusercontent.com" -> Response.Builder()
+                        .request(request)
+                        .protocol(Protocol.HTTP_1_1)
+                        .code(200)
+                        .message("OK")
+                        .body(apkBytes.toResponseBody(OCTET_STREAM))
+                        .build()
+
+                    else -> Response.Builder()
+                        .request(request)
+                        .protocol(Protocol.HTTP_1_1)
+                        .code(404)
+                        .message("Not Found")
+                        .body("".toResponseBody(TEXT))
+                        .build()
+                }
+            }
+            .build()
+        val repo = UpdateRepository(
+            context = context,
+            preferences = UpdatePreferences(context),
+            apiClient = client,
+            downloadClient = client,
+            currentVersionName = "100.02",
+            updatesDir = updatesDir,
+            verifyApk = { _, _ -> }
+        )
+
+        val result = repo.downloadApk(release)
+
+        assertTrue(result.isSuccess)
+        assertTrue(requestedHosts.contains("objects.githubusercontent.com"))
+    }
+
+    @Test
+    fun downloadApk_rejectsRedirectToDisallowedHostAndHttpDowngrade() = runBlocking {
+        val apkBytes = "fake-apk".toByteArray()
+        val release = releaseFor(apkBytes)
+        val shaHex = shaHexFor(apkBytes)
+        val targets = listOf(
+            "https://evil.example.com/yekun.apk" to "izin verilmeyen",
+            "http://objects.githubusercontent.com/yekun.apk" to "HTTPS"
+        )
+        for ((redirectLocation, expectedError) in targets) {
+            val requestedHosts = mutableListOf<String>()
+            val client = OkHttpClient.Builder()
+                .addInterceptor { chain ->
+                    val request = chain.request()
+                    requestedHosts += request.url.host
+                    when {
+                        request.url.encodedPath.endsWith(".sha256") -> Response.Builder()
+                            .request(request)
+                            .protocol(Protocol.HTTP_1_1)
+                            .code(200)
+                            .message("OK")
+                            .body("$shaHex  ${release.apkFileName}\n".toResponseBody(TEXT))
+                            .build()
+
+                        request.url.encodedPath.endsWith(".apk") -> Response.Builder()
+                            .request(request)
+                            .protocol(Protocol.HTTP_1_1)
+                            .code(302)
+                            .message("Found")
+                            .header("Location", redirectLocation)
+                            .body("".toResponseBody(TEXT))
+                            .build()
+
+                        else -> error("Should not follow disallowed redirect to $redirectLocation")
+                    }
+                }
+                .build()
+            val repo = UpdateRepository(
+                context = context,
+                preferences = UpdatePreferences(context),
+                apiClient = client,
+                downloadClient = client,
+                currentVersionName = "100.02",
+                updatesDir = updatesDir,
+                verifyApk = { _, _ -> }
+            )
+
+            val result = repo.downloadApk(release)
+
+            assertTrue(result.isFailure)
+            assertTrue(
+                "Expected '$expectedError' in '${result.exceptionOrNull()?.message}'",
+                result.exceptionOrNull()?.message.orEmpty().contains(expectedError)
+            )
+            assertFalse(requestedHosts.contains("evil.example.com"))
+            assertFalse(requestedHosts.contains("objects.githubusercontent.com"))
+        }
+    }
+
+    @Test
+    fun downloadApk_callsOnVerifyingBeforeVerifyForFreshAndCachedApks() = runBlocking {
+        val apkBytes = "fake-apk-verifying".toByteArray()
+        val release = releaseFor(apkBytes)
+        val events = mutableListOf<String>()
+        val repo = repositoryForDownload(
+            release = release,
+            apkBytes = apkBytes,
+            verifyApk = { _, _ -> events += "verify" }
+        )
+
+        val first = repo.downloadApk(
+            release = release,
+            onVerifying = { events += "verifying" }
+        )
+        assertTrue(first.isSuccess)
+        assertEquals(listOf("verifying", "verify"), events)
+
+        events.clear()
+        val second = repo.downloadApk(
+            release = release,
+            onVerifying = { events += "verifying" }
+        )
+        assertTrue(second.isSuccess)
+        assertEquals(listOf("verifying", "verify"), events)
     }
 
     private fun repositoryWithApi(responder: (Request) -> Response): UpdateRepository {
@@ -568,12 +742,12 @@ class UpdateRepositoryTest {
             assets = listOf(
                 ReleaseAsset(
                     name = apkName,
-                    downloadUrl = "https://example.com/$apkName",
+                    downloadUrl = "https://github.com/lyldz/yekun/releases/download/v100.03/$apkName",
                     sizeBytes = apkBytes.size.toLong()
                 ),
                 ReleaseAsset(
                     name = "$apkName.sha256",
-                    downloadUrl = "https://example.com/$apkName.sha256",
+                    downloadUrl = "https://github.com/lyldz/yekun/releases/download/v100.03/$apkName.sha256",
                     sizeBytes = 80L
                 )
             )

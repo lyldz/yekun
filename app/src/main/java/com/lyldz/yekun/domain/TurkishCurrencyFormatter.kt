@@ -6,8 +6,8 @@ package com.lyldz.yekun.domain
  */
 object TurkishCurrencyFormatter {
 
-    private const val MAX_INTEGER_DIGITS = 10
-    private const val MAX_DECIMAL_DIGITS = 2
+    const val MAX_INTEGER_DIGITS = 10
+    const val MAX_DECIMAL_DIGITS = 2
 
     fun appendDigit(current: String, digit: Char): String {
         if (!digit.isDigit()) return current
@@ -39,7 +39,40 @@ object TurkishCurrencyFormatter {
     }
 
     /**
+     * Limits free-form dialog amount input to digits, a single ',' or '.',
+     * at most [MAX_INTEGER_DIGITS] integer digits, and at most [MAX_DECIMAL_DIGITS] decimals.
+     */
+    fun limitAmountInput(raw: String): String {
+        val builder = StringBuilder()
+        var hasSeparator = false
+        var integerDigits = 0
+        var decimalDigits = 0
+        for (ch in raw) {
+            when {
+                ch.isDigit() -> {
+                    if (!hasSeparator) {
+                        if (integerDigits < MAX_INTEGER_DIGITS) {
+                            builder.append(ch)
+                            integerDigits++
+                        }
+                    } else if (decimalDigits < MAX_DECIMAL_DIGITS) {
+                        builder.append(ch)
+                        decimalDigits++
+                    }
+                }
+                (ch == ',' || ch == '.') && !hasSeparator -> {
+                    builder.append(ch)
+                    hasSeparator = true
+                }
+            }
+        }
+        return builder.toString()
+    }
+
+    /**
      * Parses a keypad string like "1234,5" or "1234,50" into kuruş (123450L).
+     * Returns 0L when empty, malformed, exceeding [MAX_INTEGER_DIGITS] integer digits
+     * or [MAX_DECIMAL_DIGITS] decimals, or if the result would overflow [Long].
      */
     fun parseToKurus(raw: String): Long {
         val sanitized = sanitizeRaw(raw)
@@ -49,11 +82,16 @@ object TurkishCurrencyFormatter {
         val integerPart = if (commaIndex >= 0) sanitized.substring(0, commaIndex) else sanitized
         val decimalPart = if (commaIndex >= 0) sanitized.substring(commaIndex + 1) else ""
 
-        val lira = if (integerPart.isEmpty()) 0L else integerPart.toLongOrNull() ?: return 0L
-        val kurusStr = decimalPart.take(2).padEnd(2, '0')
-        val kurus = kurusStr.toLongOrNull() ?: 0L
+        val trimmedInteger = integerPart.trimStart('0')
+        if (trimmedInteger.length > MAX_INTEGER_DIGITS) return 0L
+        if (decimalPart.length > MAX_DECIMAL_DIGITS) return 0L
 
-        return Math.addExact(Math.multiplyExact(lira, 100L), kurus)
+        val lira = if (trimmedInteger.isEmpty()) 0L else trimmedInteger.toLongOrNull() ?: return 0L
+        val kurusStr = decimalPart.padEnd(MAX_DECIMAL_DIGITS, '0')
+        val kurus = kurusStr.toLongOrNull() ?: return 0L
+
+        if (lira > (Long.MAX_VALUE - kurus) / 100L) return 0L
+        return lira * 100L + kurus
     }
 
     fun kurusToRawInput(kurus: Long): String {

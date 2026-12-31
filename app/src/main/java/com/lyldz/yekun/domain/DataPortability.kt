@@ -5,6 +5,7 @@ import java.time.ZoneId
 object DataPortability {
 
     private const val UTF8_BOM = "\uFEFF"
+    private val FORMULA_PREFIX_CHARS = setOf('=', '+', '-', '@', '\t', '\r')
 
     /**
      * Generates Excel-compatible UTF-8 BOM CSV with semicolon delimiter for Turkish locale.
@@ -25,10 +26,10 @@ object DataPortability {
             sb.append(csvEscape(dateStr)).append(';')
                 .append(csvEscape(tx.monthKey)).append(';')
                 .append(csvEscape(typeLabel)).append(';')
-                .append(csvEscape(tx.tagName)).append(';')
+                .append(csvEscape(tx.tagName, protectFormula = true)).append(';')
                 .append(csvEscape(amountStr)).append(';')
                 .append(signedKurus).append(';')
-                .append(csvEscape(tx.note))
+                .append(csvEscape(tx.note, protectFormula = true))
                 .append('\n')
         }
         return sb.toString()
@@ -61,13 +62,18 @@ object DataPortability {
         return sb.toString().trimEnd()
     }
 
-    private fun csvEscape(value: String): String {
-        val needsQuotes = value.contains(';') || value.contains('"') ||
-            value.contains('\n') || value.contains('\r')
-        return if (needsQuotes) {
-            "\"${value.replace("\"", "\"\"")}\""
+    private fun csvEscape(value: String, protectFormula: Boolean = false): String {
+        val safeValue = if (protectFormula && value.isNotEmpty() && value[0] in FORMULA_PREFIX_CHARS) {
+            "'$value"
         } else {
             value
+        }
+        val needsQuotes = safeValue.contains(';') || safeValue.contains('"') ||
+            safeValue.contains('\n') || safeValue.contains('\r')
+        return if (needsQuotes) {
+            "\"${safeValue.replace("\"", "\"\"")}\""
+        } else {
+            safeValue
         }
     }
 }

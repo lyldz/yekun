@@ -9,11 +9,13 @@ import com.lyldz.yekun.domain.AppThemeMode
 import com.lyldz.yekun.domain.CurrencyOption
 import com.lyldz.yekun.domain.DataPortability
 import com.lyldz.yekun.domain.DefaultTags
+import com.lyldz.yekun.domain.MAX_TAG_NAME_LENGTH
 import com.lyldz.yekun.domain.PeriodHelper
 import com.lyldz.yekun.domain.Tag
 import com.lyldz.yekun.domain.Transaction
 import com.lyldz.yekun.domain.TransactionType
 import com.lyldz.yekun.domain.UserSettings
+import com.lyldz.yekun.domain.normalizeTurkishTagName
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
 
@@ -78,12 +80,12 @@ class YekunRepository(
     private suspend fun resolveTagForRestore(transaction: Transaction): TagEntity? {
         if (transaction.tagId == null) return null
         val tags = dao.getAllTagsOnce()
-        val currentTagName = transaction.tagName.trim()
+        val currentTagName = normalizeTurkishTagName(transaction.tagName)
         val linked = tags.firstOrNull { it.id == transaction.tagId }
-        if (linked != null && linked.name.equals(currentTagName, ignoreCase = true)) {
+        if (linked != null && normalizeTurkishTagName(linked.name) == currentTagName) {
             return linked
         }
-        return tags.firstOrNull { it.name.equals(currentTagName, ignoreCase = true) }
+        return tags.firstOrNull { normalizeTurkishTagName(it.name) == currentTagName }
     }
 
     suspend fun updateTransaction(transaction: Transaction) {
@@ -98,8 +100,13 @@ class YekunRepository(
     suspend fun addTag(rawName: String, colorHex: Long? = null): Result<Tag> = runCatching {
         val name = rawName.trim()
         require(name.isNotEmpty()) { "Etiket adı boş olamaz." }
-        require(name.length <= 24) { "Etiket adı en fazla 24 karakter olabilir." }
-        val existing = dao.findTagByName(name)
+        require(name.length <= MAX_TAG_NAME_LENGTH) {
+            "Etiket adı en fazla $MAX_TAG_NAME_LENGTH karakter olabilir."
+        }
+        val normalizedKey = normalizeTurkishTagName(name)
+        val existing = dao.getAllTagsOnce().firstOrNull {
+            normalizeTurkishTagName(it.name) == normalizedKey
+        }
         require(existing == null) { "\"$name\" etiketi zaten var." }
 
         val sortOrder = dao.nextTagSortOrder()
@@ -119,8 +126,13 @@ class YekunRepository(
     suspend fun renameTag(tagId: Long, rawNewName: String): Result<Unit> = runCatching {
         val newName = rawNewName.trim()
         require(newName.isNotEmpty()) { "Etiket adı boş olamaz." }
-        require(newName.length <= 24) { "Etiket adı en fazla 24 karakter olabilir." }
-        val conflict = dao.findTagByName(newName)
+        require(newName.length <= MAX_TAG_NAME_LENGTH) {
+            "Etiket adı en fazla $MAX_TAG_NAME_LENGTH karakter olabilir."
+        }
+        val normalizedKey = normalizeTurkishTagName(newName)
+        val conflict = dao.getAllTagsOnce().firstOrNull {
+            normalizeTurkishTagName(it.name) == normalizedKey
+        }
         require(conflict == null || conflict.id == tagId) { "\"$newName\" etiketi zaten var." }
 
         database.withTransaction {

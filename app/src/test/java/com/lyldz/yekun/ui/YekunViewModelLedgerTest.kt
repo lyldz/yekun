@@ -290,6 +290,17 @@ class YekunViewModelLedgerTest {
         assertNull(state.pendingRestorePayload)
     }
 
+    @Test
+    fun exportCsv_usesClockDateInAllTransactionsFileName() = runBlocking {
+        val viewModel = viewModel()
+        viewModel.await { it.isReady && it.tags.isNotEmpty() }
+
+        viewModel.onEvent(YekunUiEvent.RequestExportCsv)
+        val effect = viewModel.awaitEffect { it is YekunUiEffect.ShareCsv } as YekunUiEffect.ShareCsv
+
+        assertEquals("yekun_tum_islemler_2026-12-24.csv", effect.fileName)
+    }
+
     private fun restoreBackupJson(): String {
         val backup = YekunBackupPayload(
             schemaVersion = 1,

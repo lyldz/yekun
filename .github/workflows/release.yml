@@ -24,12 +24,34 @@ jobs:
       - name: Verify tag matches app version
         run: |
           VERSION_NAME=$(sed -nE 's/^[[:space:]]*versionName = "([^"]+)"/\1/p' app/build.gradle.kts)
+          VERSION_CODE=$(sed -nE 's/^[[:space:]]*versionCode = ([0-9]+)/\1/p' app/build.gradle.kts)
           if [ -z "$VERSION_NAME" ]; then
             echo "versionName app/build.gradle.kts içinde bulunamadı" >&2
             exit 1
           fi
+          if [ -z "$VERSION_CODE" ]; then
+            echo "versionCode app/build.gradle.kts içinde bulunamadı" >&2
+            exit 1
+          fi
           if [ "$GITHUB_REF_NAME" != "v$VERSION_NAME" ]; then
             echo "Etiket ($GITHUB_REF_NAME) versionName (v$VERSION_NAME) ile eşleşmiyor" >&2
+            exit 1
+          fi
+          EXPECTED_CODE=$(python3 -c '
+          import re, sys
+          raw = sys.argv[1].strip()
+          if not re.fullmatch(r"\d+(?:\.\d+)*", raw):
+              sys.exit("Geçersiz versionName biçimi: " + raw)
+          acc = 0
+          for part in raw.split("."):
+              p = int(part)
+              if p < 0 or acc > (2147483647 - p) // 100:
+                  sys.exit("versionCode Int aralığını aşıyor: " + raw)
+              acc = acc * 100 + p
+          print(acc)
+          ' "$VERSION_NAME")
+          if [ "$VERSION_CODE" != "$EXPECTED_CODE" ]; then
+            echo "versionCode ($VERSION_CODE) versionName ($VERSION_NAME) için beklenen kodla ($EXPECTED_CODE) eşleşmiyor" >&2
             exit 1
           fi
 

@@ -258,6 +258,48 @@ class BackupValidatorTest {
     }
 
     @Test
+    fun decodeAndValidate_enforcesTagNameMaxLength24() {
+        val exact24 = "a".repeat(24)
+        val ok = BackupValidator.decodeAndValidate(
+            BackupValidator.encode(validPayload(tags = listOf(validTag(name = exact24))))
+        )
+        assertTrue(ok.isSuccess)
+
+        val tooLong = "a".repeat(25)
+        val failed = BackupValidator.decodeAndValidate(
+            BackupValidator.encode(validPayload(tags = listOf(validTag(name = tooLong))))
+        )
+        assertFailureContains(failed, "24")
+    }
+
+    @Test
+    fun decodeAndValidate_rejectsTurkishCaseInsensitiveDuplicateTags() {
+        val dottedI = BackupValidator.decodeAndValidate(
+            BackupValidator.encode(
+                validPayload(
+                    tags = listOf(
+                        validTag(name = "İçecek", sortOrder = 0),
+                        validTag(name = "içecek", sortOrder = 1)
+                    )
+                )
+            )
+        )
+        assertFailureContains(dottedI, "tekrar")
+
+        val dotlessI = BackupValidator.decodeAndValidate(
+            BackupValidator.encode(
+                validPayload(
+                    tags = listOf(
+                        validTag(name = "Işık", sortOrder = 0),
+                        validTag(name = "ışık", sortOrder = 1)
+                    )
+                )
+            )
+        )
+        assertFailureContains(dotlessI, "tekrar")
+    }
+
+    @Test
     fun buildPreview_reportsCounts() {
         val payload = validPayload(
             appVersion = "2.3.4",

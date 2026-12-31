@@ -95,4 +95,30 @@ class DataPortabilityTest {
         assertTrue(text.contains("Kasada Kalan: 750,00 ₺"))
         assertTrue(text.contains("• Market: 250,00 ₺ (%100)"))
     }
+
+    @Test
+    fun exportToCsv_escapesFormulaInjectionInTextColumnsWithoutBreakingNegativeAmounts() {
+        val prefixes = listOf("=SUM(A1)", "+1+1", "-cmd", "@SUM", "\tfoo", "\rfoo")
+        val txs = prefixes.mapIndexed { idx, value ->
+            tx(
+                id = idx.toLong() + 1L,
+                type = TransactionType.EXPENSE,
+                amountKurus = 1234L,
+                tagName = value,
+                note = value,
+                timestampMillis = fixedInstant - (idx * 60_000L)
+            )
+        }
+
+        val csv = DataPortability.exportToCsv(txs, "₺", zone).removePrefix("\uFEFF")
+        val lines = csv.lineSequence().drop(1).filter { it.isNotEmpty() }.toList()
+
+        // First 5 have no \r; negative amount columns remain -12,34 and -1234
+        assertTrue(lines[0].contains(";'=SUM(A1);-12,34;-1234;'=SUM(A1)"))
+        assertTrue(lines[1].contains(";'+1+1;-12,34;-1234;'+1+1"))
+        assertTrue(lines[2].contains(";'-cmd;-12,34;-1234;'-cmd"))
+        assertTrue(lines[3].contains(";'@SUM;-12,34;-1234;'@SUM"))
+        assertTrue(lines[4].contains(";'\tfoo;-12,34;-1234;'\tfoo"))
+        assertTrue(csv.contains(";\"'\rfoo\";-12,34;-1234;\"'\rfoo\""))
+    }
 }

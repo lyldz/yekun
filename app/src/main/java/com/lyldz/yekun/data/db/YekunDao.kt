@@ -43,9 +43,6 @@ interface YekunDao {
     @Query("SELECT COALESCE(MAX(sort_order), -1) + 1 FROM tags")
     suspend fun nextTagSortOrder(): Int
 
-    @Query("SELECT * FROM tags WHERE LOWER(name) = LOWER(:name) LIMIT 1")
-    suspend fun findTagByName(name: String): TagEntity?
-
     @Insert(onConflict = OnConflictStrategy.IGNORE)
     suspend fun insertTag(entity: TagEntity): Long
 
