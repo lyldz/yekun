@@ -265,3 +265,4 @@ Depoda belgelenmiş açık bir yol haritası bulunmamaktadır. Geliştirme geçm
 ## Lisans
 
 Lisans belirtilmemiş. Depoda bir `LICENSE` dosyası bulunmamaktadır.
+<!-- t3-otomasyon-testi-2027-01-01 -->
