@@ -25,8 +25,6 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Close
-import androidx.compose.material.icons.rounded.KeyboardArrowDown
-import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -86,6 +84,7 @@ fun HistorySheet(
             MonthSelectorRow(
                 monthKeys = state.lastTwelveMonthKeys,
                 selectedMonthKey = state.selectedMonthKey,
+                isMonthFilterActive = state.historyFilter == HistoryFilter.ACTIVE_MONTH,
                 onMonthSelected = { monthKey -> onEvent(YekunUiEvent.SelectMonth(monthKey)) }
             )
 
@@ -110,23 +109,6 @@ fun HistorySheet(
                 modifier = Modifier
                     .fillMaxWidth()
                     .weight(1f)
-            )
-        }
-
-        FloatingActionButton(
-            onClick = onClose,
-            modifier = Modifier
-                .align(Alignment.BottomEnd)
-                .navigationBarsPadding()
-                .padding(16.dp),
-            shape = CircleShape,
-            containerColor = colors.chipSelectedBg,
-            contentColor = colors.chipSelectedFg
-        ) {
-            Icon(
-                imageVector = Icons.Rounded.KeyboardArrowDown,
-                contentDescription = "Geçmişi kapat",
-                modifier = Modifier.size(28.dp)
             )
         }
     }
@@ -234,6 +216,7 @@ private fun SheetCloseButton(
 private fun MonthSelectorRow(
     monthKeys: List<String>,
     selectedMonthKey: String,
+    isMonthFilterActive: Boolean,
     onMonthSelected: (String) -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -265,7 +248,7 @@ private fun MonthSelectorRow(
                 ""
             }
             val label = PeriodHelper.shortMonthName(monthKey) + yearSuffix
-            val isSelected = monthKey == selectedMonthKey
+            val isSelected = isMonthFilterActive && monthKey == selectedMonthKey
             Box(
                 modifier = Modifier
                     .height(36.dp)
@@ -482,7 +465,7 @@ private fun HistoryDayList(
             start = 16.dp,
             end = 16.dp,
             top = 8.dp,
-            bottom = 96.dp
+            bottom = 28.dp
         ),
         verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
@@ -500,11 +483,17 @@ private fun HistoryDayList(
                     items = group.transactions,
                     key = { transaction -> "tx_${dateKey}_${transaction.id}" }
                 ) { transaction ->
+                    val colors = YekunTheme.colors
+                    val dotColor = transaction.tagId?.let { tagsById[it] }?.let { tag ->
+                        Color(tag.colorHex)
+                    } ?: if (transaction.type == TransactionType.INCOME) {
+                        colors.incomeColor
+                    } else {
+                        Color(0xFF94A3B8)
+                    }
                     TransactionRow(
                         transaction = transaction,
-                        dotColor = transaction.tagId?.let { tagsById[it] }?.let { tag ->
-                            Color(tag.colorHex)
-                        } ?: Color(0xFF94A3B8),
+                        dotColor = dotColor,
                         currencySymbol = currencySymbol,
                         onClick = { onTransactionClick(transaction) }
                     )

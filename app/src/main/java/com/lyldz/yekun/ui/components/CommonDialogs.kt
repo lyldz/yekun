@@ -24,6 +24,8 @@ import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.DatePicker
+import androidx.compose.material3.DatePickerDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
@@ -33,6 +35,7 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.rememberDatePickerState
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -48,11 +51,16 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import com.lyldz.yekun.domain.DefaultTags
+import com.lyldz.yekun.domain.PeriodHelper
 import com.lyldz.yekun.domain.Tag
 import com.lyldz.yekun.domain.Transaction
 import com.lyldz.yekun.domain.TransactionType
 import com.lyldz.yekun.domain.TurkishCurrencyFormatter
+import com.lyldz.yekun.ui.icons.YekunIcons
 import com.lyldz.yekun.ui.theme.YekunTheme
+import java.time.Instant
+import java.time.ZoneId
+import java.time.ZoneOffset
 
 private const val MAX_NOTE_LENGTH = 200
 
@@ -267,8 +275,15 @@ fun EditTransactionBottomSheet(
     tags: List<Tag>,
     currencySymbol: String,
     onDismiss: () -> Unit,
-    onSave: (type: TransactionType, rawAmount: String, tagId: Long?, note: String) -> Unit,
-    onDelete: () -> Unit
+    onSave: (
+        type: TransactionType,
+        rawAmount: String,
+        tagId: Long?,
+        note: String,
+        timestampMillis: Long
+    ) -> Unit,
+    onDelete: () -> Unit,
+    zoneId: ZoneId = ZoneId.systemDefault()
 ) {
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     var type by remember(transaction.id) { mutableStateOf(transaction.type) }
@@ -277,6 +292,10 @@ fun EditTransactionBottomSheet(
     }
     var selectedTagId by remember(transaction.id) { mutableStateOf(transaction.tagId) }
     var note by remember(transaction.id) { mutableStateOf(transaction.note) }
+    var selectedTimestampMillis by remember(transaction.id) {
+        mutableLongStateOf(transaction.timestampMillis)
+    }
+    var showDatePicker by remember(transaction.id) { mutableStateOf(false) }
 
     ModalBottomSheet(
         onDismissRequest = onDismiss,
@@ -346,6 +365,42 @@ fun EditTransactionBottomSheet(
             )
 
             Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(12.dp))
+                    .border(1.dp, YekunTheme.colors.subtleBorder, RoundedCornerShape(12.dp))
+                    .clickable { showDatePicker = true }
+                    .padding(horizontal = 14.dp, vertical = 12.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Icon(
+                    imageVector = YekunIcons.Calendar,
+                    contentDescription = null,
+                    tint = YekunTheme.colors.mutedText,
+                    modifier = Modifier.size(18.dp)
+                )
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = "Tarih ve saat",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = YekunTheme.colors.mutedText
+                    )
+                    Text(
+                        text = PeriodHelper.formatTimestampShort(selectedTimestampMillis, zoneId),
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurface
+                    )
+                }
+                Text(
+                    text = "Değiştir",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.primary,
+                    fontWeight = FontWeight.SemiBold
+                )
+            }
+
+            Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(10.dp)
             ) {
@@ -366,13 +421,57 @@ fun EditTransactionBottomSheet(
                 }
 
                 Button(
-                    onClick = { onSave(type, rawAmount, selectedTagId, note) },
+                    onClick = { onSave(type, rawAmount, selectedTagId, note, selectedTimestampMillis) },
                     enabled = TurkishCurrencyFormatter.parseToKurus(rawAmount) > 0L,
                     modifier = Modifier.weight(1.4f)
                 ) {
                     Text("Kaydet", fontWeight = FontWeight.Bold)
                 }
             }
+        }
+    }
+
+    if (showDatePicker) {
+        val currentLocalDate = Instant.ofEpochMilli(selectedTimestampMillis)
+            .atZone(zoneId)
+            .toLocalDate()
+        val initialUtcMillis = currentLocalDate
+            .atStartOfDay(ZoneOffset.UTC)
+            .toInstant()
+            .toEpochMilli()
+        val datePickerState = rememberDatePickerState(initialSelectedDateMillis = initialUtcMillis)
+
+        DatePickerDialog(
+            onDismissRequest = { showDatePicker = false },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        datePickerState.selectedDateMillis?.let { pickedUtcMillis ->
+                            val pickedDate = Instant.ofEpochMilli(pickedUtcMillis)
+                                .atZone(ZoneOffset.UTC)
+                                .toLocalDate()
+                            val originalTime = Instant.ofEpochMilli(selectedTimestampMillis)
+                                .atZone(zoneId)
+                                .toLocalTime()
+                            selectedTimestampMillis = pickedDate
+                                .atTime(originalTime)
+                                .atZone(zoneId)
+                                .toInstant()
+                                .toEpochMilli()
+                        }
+                        showDatePicker = false
+                    }
+                ) {
+                    Text("Seç")
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showDatePicker = false }) {
+                    Text("Vazgeç")
+                }
+            }
+        ) {
+            DatePicker(state = datePickerState)
         }
     }
 }

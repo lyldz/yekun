@@ -151,7 +151,13 @@ class YekunViewModel(
                 _control.update { it.copy(inputType = event.type) }
 
             is YekunUiEvent.TagSelected ->
-                _control.update { it.copy(selectedTagId = event.tagId) }
+                _control.update {
+                    if (it.inputType == TransactionType.INCOME) {
+                        it.copy(selectedIncomeTagId = event.tagId)
+                    } else {
+                        it.copy(selectedExpenseTagId = event.tagId)
+                    }
+                }
 
             YekunUiEvent.SubmitTransaction -> submitCurrentTransaction()
 
@@ -169,9 +175,9 @@ class YekunViewModel(
             is YekunUiEvent.FilterHistoryByTag ->
                 _control.update {
                     it.copy(
-                        historyTagFilterId = event.tagId,
-                        showReportSheet = if (event.tagId != null) false else it.showReportSheet,
-                        showHistorySheet = if (event.tagId != null) true else it.showHistorySheet
+                        historyTagFilter = event.filter,
+                        showReportSheet = if (event.filter != null) false else it.showReportSheet,
+                        showHistorySheet = if (event.filter != null) true else it.showHistorySheet
                     )
                 }
 
@@ -287,10 +293,18 @@ class YekunViewModel(
         }
 
         val timestamp = resolveTimestampForMonth(control.selectedMonthKey)
-        val selectedTag = control.selectedTagId?.let { id ->
-            snapshot.tags.firstOrNull { it.id == id }
+        val chosenTag = if (control.inputType == TransactionType.INCOME) {
+            val selectedIncome = control.selectedIncomeTagId?.let { id ->
+                snapshot.incomeTags.firstOrNull { it.id == id }
+                    ?: snapshot.tags.firstOrNull { it.id == id }
+            }
+            selectedIncome ?: snapshot.incomeTags.firstOrNull()
+        } else {
+            val selectedExpense = control.selectedExpenseTagId?.let { id ->
+                snapshot.tags.firstOrNull { it.id == id }
+            }
+            selectedExpense ?: snapshot.tags.firstOrNull()
         }
-        val chosenTag = selectedTag ?: snapshot.tags.firstOrNull()
 
         viewModelScope.launch {
             repository.addTransaction(
@@ -368,7 +382,16 @@ class YekunViewModel(
                     _control.update {
                         it.copy(
                             showAddTagDialog = false,
-                            selectedTagId = created.id
+                            selectedExpenseTagId = if (it.inputType == TransactionType.EXPENSE) {
+                                created.id
+                            } else {
+                                it.selectedExpenseTagId
+                            },
+                            selectedIncomeTagId = if (it.inputType == TransactionType.INCOME) {
+                                created.id
+                            } else {
+                                it.selectedIncomeTagId
+                            }
                         )
                     }
                     emitEffect(YekunUiEffect.ShowMessage("\"${created.name}\" etiketi eklendi."))
@@ -398,8 +421,9 @@ class YekunViewModel(
             _control.update {
                 it.copy(
                     editingTag = null,
-                    selectedTagId = if (it.selectedTagId == tagId) null else it.selectedTagId,
-                    historyTagFilterId = if (it.historyTagFilterId == tagId) null else it.historyTagFilterId
+                    selectedExpenseTagId = if (it.selectedExpenseTagId == tagId) null else it.selectedExpenseTagId,
+                    selectedIncomeTagId = if (it.selectedIncomeTagId == tagId) null else it.selectedIncomeTagId,
+                    historyTagFilter = if (it.historyTagFilter?.tagId == tagId) null else it.historyTagFilter
                 )
             }
             emitEffect(YekunUiEffect.HapticDelete)
@@ -415,12 +439,16 @@ class YekunViewModel(
         }
         val tag = event.tagId?.let { id -> state.value.tags.firstOrNull { it.id == id } }
         val resolvedTagName = tag?.name ?: event.original.tagName
+        val updatedTimestamp = event.timestampMillis
+        val updatedMonthKey = PeriodHelper.monthKeyOf(updatedTimestamp, clock.zone)
         val updated = event.original.copy(
             type = event.type,
             amountKurus = kurus,
             tagId = tag?.id,
             tagName = resolvedTagName,
-            note = event.note.trim()
+            note = event.note.trim(),
+            timestampMillis = updatedTimestamp,
+            monthKey = updatedMonthKey
         )
         viewModelScope.launch {
             repository.updateTransaction(updated)

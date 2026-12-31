@@ -63,9 +63,11 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.lyldz.yekun.domain.BalanceStatus
+import com.lyldz.yekun.domain.HistoryFilter
 import com.lyldz.yekun.domain.PeriodHelper
 import com.lyldz.yekun.domain.TagBreakdown
 import com.lyldz.yekun.domain.TurkishCurrencyFormatter
+import com.lyldz.yekun.ui.HistoryTagFilter
 import com.lyldz.yekun.ui.YekunUiEvent
 import com.lyldz.yekun.ui.YekunUiState
 import com.lyldz.yekun.ui.components.TwelveMonthChart
@@ -100,6 +102,10 @@ fun ReportBottomSheet(
             item(key = "report_header") {
                 ReportHeader(
                     subtitle = subtitle,
+                    showResetPeriodChip = state.historyFilter != HistoryFilter.ACTIVE_MONTH,
+                    onResetToActiveMonth = {
+                        onEvent(YekunUiEvent.SelectHistoryFilter(HistoryFilter.ACTIVE_MONTH))
+                    },
                     onDismiss = onDismiss
                 )
             }
@@ -130,7 +136,13 @@ fun ReportBottomSheet(
                     TagBreakdownRow(
                         item = item,
                         currencySymbol = state.settings.currency.symbol,
-                        onClick = { onEvent(YekunUiEvent.FilterHistoryByTag(item.tagId)) }
+                        onClick = {
+                            onEvent(
+                                YekunUiEvent.FilterHistoryByTag(
+                                    HistoryTagFilter(tagId = item.tagId, tagName = item.tagName)
+                                )
+                            )
+                        }
                     )
                 }
             }
@@ -171,58 +183,86 @@ private fun balanceAccentColor(status: BalanceStatus): Color {
 @Composable
 private fun ReportHeader(
     subtitle: String,
+    showResetPeriodChip: Boolean,
+    onResetToActiveMonth: () -> Unit,
     onDismiss: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     val colors = YekunTheme.colors
-    Row(
+    Column(
         modifier = modifier
             .fillMaxWidth()
             .padding(top = 4.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(12.dp)
+        verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
-        Column(
-            modifier = Modifier.weight(1f),
-            verticalArrangement = Arrangement.spacedBy(2.dp)
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp)
         ) {
-            Text(
-                text = "Bütçe ve Rapor",
-                style = MaterialTheme.typography.headlineSmall,
-                color = colors.keyContent,
-                fontWeight = FontWeight.Bold,
-                maxLines = 1
-            )
-            Text(
-                text = subtitle,
-                style = MaterialTheme.typography.bodyMedium,
-                color = colors.mutedText,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
+            Column(
+                modifier = Modifier.weight(1f),
+                verticalArrangement = Arrangement.spacedBy(2.dp)
+            ) {
+                Text(
+                    text = "Bütçe ve Rapor",
+                    style = MaterialTheme.typography.headlineSmall,
+                    color = colors.keyContent,
+                    fontWeight = FontWeight.Bold,
+                    maxLines = 1
+                )
+                Text(
+                    text = subtitle,
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = colors.mutedText,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+
+            Box(
+                modifier = Modifier
+                    .size(40.dp)
+                    .clip(CircleShape)
+                    .background(colors.chipUnselectedBg)
+                    .then(
+                        if (colors.isOled) {
+                            Modifier.border(1.dp, colors.subtleBorder, CircleShape)
+                        } else {
+                            Modifier
+                        }
+                    )
+                    .clickable(role = Role.Button, onClick = onDismiss),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.Close,
+                    contentDescription = "Raporu kapat",
+                    tint = colors.keyContent,
+                    modifier = Modifier.size(20.dp)
+                )
+            }
         }
 
-        Box(
-            modifier = Modifier
-                .size(40.dp)
-                .clip(CircleShape)
-                .background(colors.chipUnselectedBg)
-                .then(
-                    if (colors.isOled) {
-                        Modifier.border(1.dp, colors.subtleBorder, CircleShape)
-                    } else {
-                        Modifier
-                    }
+        if (showResetPeriodChip) {
+            Row(
+                modifier = Modifier
+                    .clip(RoundedCornerShape(50))
+                    .background(colors.chipUnselectedBg)
+                    .border(1.dp, colors.subtleBorder, RoundedCornerShape(50))
+                    .clickable(role = Role.Button, onClick = onResetToActiveMonth)
+                    .padding(horizontal = 12.dp, vertical = 6.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                Text(
+                    text = "Aktif Ay'a dön",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = colors.chipUnselectedFg,
+                    fontWeight = FontWeight.SemiBold,
+                    maxLines = 1
                 )
-                .clickable(role = Role.Button, onClick = onDismiss),
-            contentAlignment = Alignment.Center
-        ) {
-            Icon(
-                imageVector = Icons.Rounded.Close,
-                contentDescription = "Raporu kapat",
-                tint = colors.keyContent,
-                modifier = Modifier.size(20.dp)
-            )
+            }
         }
     }
 }
@@ -233,9 +273,9 @@ private fun ReportHeroCard(
     modifier: Modifier = Modifier
 ) {
     val colors = YekunTheme.colors
-    val summary = state.activeMonthSummary
+    val summary = state.reportPeriodSummary
     val currencySymbol = state.settings.currency.symbol
-    val remainingAccent = balanceAccentColor(state.balanceStatus)
+    val remainingAccent = balanceAccentColor(state.reportBalanceStatus)
     val shape = RoundedCornerShape(24.dp)
 
     var showRemaining by remember { mutableStateOf(false) }
@@ -358,10 +398,15 @@ private fun ReportSummaryRow(
     modifier: Modifier = Modifier
 ) {
     val colors = YekunTheme.colors
-    val summary = state.activeMonthSummary
+    val summary = state.reportPeriodSummary
     val currencySymbol = state.settings.currency.symbol
-    val monthLabel = remember(state.selectedMonthKey) {
-        PeriodHelper.monthYearLabel(state.selectedMonthKey)
+    val isActiveMonth = state.historyFilter == HistoryFilter.ACTIVE_MONTH
+    val periodSubtitle = if (isActiveMonth) {
+        remember(state.selectedMonthKey) {
+            PeriodHelper.monthYearLabel(state.selectedMonthKey)
+        }
+    } else {
+        state.historyPeriodMeta.rangeLabel
     }
     val today = state.today
     val elapsedDays = remember(state.selectedMonthKey, today) {
@@ -370,7 +415,12 @@ private fun ReportSummaryRow(
     val daysInMonth = remember(state.selectedMonthKey) {
         PeriodHelper.parseYearMonth(state.selectedMonthKey).lengthOfMonth()
     }
-    val accent = balanceAccentColor(state.balanceStatus)
+    val ringCaption = if (isActiveMonth) {
+        "$elapsedDays/$daysInMonth. gün"
+    } else {
+        "${state.historyPeriodMeta.elapsedDays} gün"
+    }
+    val accent = balanceAccentColor(state.reportBalanceStatus)
     val shape = RoundedCornerShape(22.dp)
     val cardModifier = Modifier
         .clip(shape)
@@ -413,7 +463,7 @@ private fun ReportSummaryRow(
                     overflow = TextOverflow.Ellipsis
                 )
                 Text(
-                    text = monthLabel,
+                    text = periodSubtitle,
                     style = MaterialTheme.typography.labelSmall,
                     color = colors.mutedText,
                     maxLines = 1,
@@ -480,7 +530,7 @@ private fun ReportSummaryRow(
                 )
             }
             Text(
-                text = "$elapsedDays/$daysInMonth. gün",
+                text = ringCaption,
                 style = MaterialTheme.typography.labelSmall,
                 color = colors.mutedText,
                 maxLines = 1

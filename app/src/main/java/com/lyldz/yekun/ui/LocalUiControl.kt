@@ -11,9 +11,10 @@ internal data class LocalUiControl(
     val currentDate: LocalDate,
     val inputType: TransactionType = TransactionType.EXPENSE,
     val rawInput: String = "",
-    val selectedTagId: Long? = null,
+    val selectedExpenseTagId: Long? = null,
+    val selectedIncomeTagId: Long? = null,
     val historyFilter: HistoryFilter = HistoryFilter.ACTIVE_MONTH,
-    val historyTagFilterId: Long? = null,
+    val historyTagFilter: HistoryTagFilter? = null,
     val showHistorySheet: Boolean = false,
     val showReportSheet: Boolean = false,
     val showSettingsScreen: Boolean = false,
@@ -29,15 +30,17 @@ internal data class LocalUiControl(
 internal data class LedgerQuery(
     val selectedMonthKey: String,
     val currentDate: LocalDate,
-    val selectedTagId: Long?,
+    val selectedExpenseTagId: Long?,
+    val selectedIncomeTagId: Long?,
     val historyFilter: HistoryFilter,
-    val historyTagFilterId: Long?
+    val historyTagFilter: HistoryTagFilter?
 )
 
 internal fun LocalUiControl.toLedgerQuery(): LedgerQuery = LedgerQuery(
     selectedMonthKey = selectedMonthKey,
     currentDate = currentDate,
-    selectedTagId = selectedTagId,
+    selectedExpenseTagId = selectedExpenseTagId,
+    selectedIncomeTagId = selectedIncomeTagId,
     historyFilter = historyFilter,
-    historyTagFilterId = historyTagFilterId
+    historyTagFilter = historyTagFilter
 )

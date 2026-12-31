@@ -110,6 +110,35 @@ class YekunViewModelDateTest {
         assertEquals(clock.millis(), tx.timestampMillis)
     }
 
+    @Test
+    fun updateTransactionDate_updatesTimestampAndMonthKey() = runBlocking {
+        val clock = MutableClock(Instant.parse("2026-12-24T14:35:00Z"), ZoneId.of("UTC"))
+        val viewModel = viewModel(clock)
+        viewModel.await { it.isReady }
+
+        "50".forEach { viewModel.onEvent(YekunUiEvent.DigitPressed(it)) }
+        viewModel.onEvent(YekunUiEvent.SubmitTransaction)
+        val createdState = viewModel.await { it.totalTransactionCount == 1 }
+        val original = createdState.dayGroups.first().transactions.single()
+
+        val newTimestamp = Instant.parse("2026-11-15T14:35:00Z").toEpochMilli()
+        viewModel.onEvent(
+            YekunUiEvent.UpdateTransaction(
+                original = original,
+                type = original.type,
+                rawAmount = "50",
+                tagId = original.tagId,
+                note = original.note,
+                timestampMillis = newTimestamp
+            )
+        )
+        viewModel.await { it.activeMonthSummary.transactionCount == 0 }
+
+        val updated = database.yekunDao().getAllTransactionsOnce().single()
+        assertEquals(newTimestamp, updated.timestampMillis)
+        assertEquals("2026-11", updated.monthKey)
+    }
+
     private suspend fun YekunViewModel.await(predicate: (YekunUiState) -> Boolean): YekunUiState =
         withTimeout(10_000) { state.first { it.isReady && predicate(it) } }
 

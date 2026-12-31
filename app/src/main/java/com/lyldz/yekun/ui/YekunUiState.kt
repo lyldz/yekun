@@ -40,6 +40,12 @@ data class CurrencyConverterUiState(
 )
 
 @Immutable
+data class HistoryTagFilter(
+    val tagId: Long?,
+    val tagName: String
+)
+
+@Immutable
 data class YekunUiState(
     val settings: UserSettings = UserSettings(),
     val today: LocalDate = LocalDate.now(),
@@ -48,13 +54,17 @@ data class YekunUiState(
     val lastTwelveMonthKeys: List<String> = emptyList(),
     val twelveMonthSummaries: List<MonthSummary> = emptyList(),
     val activeMonthSummary: MonthSummary = MonthSummary("", 0L, 0L, 0),
+    val reportPeriodSummary: MonthSummary = MonthSummary("", 0L, 0L, 0),
     val balanceStatus: BalanceStatus = BalanceStatus.HEALTHY,
+    val reportBalanceStatus: BalanceStatus = BalanceStatus.HEALTHY,
     val inputType: TransactionType = TransactionType.EXPENSE,
     val rawInput: String = "",
     val tags: List<Tag> = emptyList(),
+    val incomeTags: List<Tag> = emptyList(),
     val selectedTagId: Long? = null,
+    val selectedIncomeTagId: Long? = null,
     val historyFilter: HistoryFilter = HistoryFilter.ACTIVE_MONTH,
-    val historyTagFilterId: Long? = null,
+    val historyTagFilter: HistoryTagFilter? = null,
     val historyPeriodMeta: PeriodMeta = PeriodMeta("", "", 0),
     val historyIncomeKurus: Long = 0L,
     val historyExpenseKurus: Long = 0L,
@@ -85,11 +95,28 @@ data class YekunUiState(
     val selectedTag: Tag?
         get() = tags.firstOrNull { it.id == selectedTagId } ?: tags.firstOrNull()
 
+    val selectedIncomeTag: Tag?
+        get() = incomeTags.firstOrNull { it.id == selectedIncomeTagId }
+            ?: tags.firstOrNull { it.id == selectedIncomeTagId }
+            ?: incomeTags.firstOrNull()
+
+    val activeTags: List<Tag>
+        get() = if (inputType == TransactionType.INCOME) incomeTags else tags
+
+    val activeSelectedTagId: Long?
+        get() = if (inputType == TransactionType.INCOME) selectedIncomeTagId else selectedTagId
+
     val showCurrencyConverter: Boolean
         get() = currencyConverter.visible
 
     val historyTagFilterName: String?
-        get() = historyTagFilterId?.let { id -> tags.firstOrNull { it.id == id }?.name }
+        get() = historyTagFilter?.let { filter ->
+            if (filter.tagId != null) {
+                tags.firstOrNull { it.id == filter.tagId }?.name ?: filter.tagName
+            } else {
+                filter.tagName
+            }
+        }
 }
 
 sealed interface YekunUiEvent {
@@ -104,7 +131,7 @@ sealed interface YekunUiEvent {
 
     data class SelectMonth(val monthKey: String) : YekunUiEvent
     data class SelectHistoryFilter(val filter: HistoryFilter) : YekunUiEvent
-    data class FilterHistoryByTag(val tagId: Long?) : YekunUiEvent
+    data class FilterHistoryByTag(val filter: HistoryTagFilter?) : YekunUiEvent
 
     data class SetHistorySheetVisible(val visible: Boolean) : YekunUiEvent
     data class SetReportSheetVisible(val visible: Boolean) : YekunUiEvent
@@ -135,7 +162,8 @@ sealed interface YekunUiEvent {
         val type: TransactionType,
         val rawAmount: String,
         val tagId: Long?,
-        val note: String
+        val note: String,
+        val timestampMillis: Long = original.timestampMillis
     ) : YekunUiEvent
 
     data class DeleteTransaction(val transaction: Transaction) : YekunUiEvent

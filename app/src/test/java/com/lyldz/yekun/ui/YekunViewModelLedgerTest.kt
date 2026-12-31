@@ -132,7 +132,7 @@ class YekunViewModelLedgerTest {
     }
 
     @Test
-    fun submitIncomeWithoutExplicitTag_usesResolvedFirstTag() = runBlocking {
+    fun submitIncomeWithoutExplicitTag_defaultsToIncomeTagNotMarket() = runBlocking {
         val viewModel = viewModel()
         viewModel.await { it.isReady && it.tags.isNotEmpty() }
 
@@ -143,7 +143,52 @@ class YekunViewModelLedgerTest {
         val tx = database.yekunDao().getAllTransactionsOnce().single()
         assertEquals("INCOME", tx.type)
         assertEquals(10000L, tx.amountKurus)
-        assertEquals("Market", tx.tagName)
+        assertNull(tx.tagId)
+        assertEquals("Maaş", tx.tagName)
+    }
+
+    @Test
+    fun inputTypeSwitch_keepsExpenseAndIncomeSelectedTagsSeparate() = runBlocking {
+        val viewModel = viewModel()
+        val ready = viewModel.await { it.isReady && it.tags.size == DefaultTags.list.size }
+        val yemek = ready.tags.first { it.name == "Yemek" }
+
+        viewModel.onEvent(YekunUiEvent.TagSelected(yemek.id))
+        viewModel.await { it.selectedTagId == yemek.id }
+
+        viewModel.onEvent(YekunUiEvent.InputTypeChanged(TransactionType.INCOME))
+        val incomeState = viewModel.await { it.inputType == TransactionType.INCOME }
+        assertEquals("Maaş", incomeState.selectedIncomeTag?.name)
+        val ekGelir = incomeState.incomeTags.first { it.name == "Ek Gelir" }
+        viewModel.onEvent(YekunUiEvent.TagSelected(ekGelir.id))
+        viewModel.await { it.selectedIncomeTagId == ekGelir.id }
+
+        viewModel.onEvent(YekunUiEvent.InputTypeChanged(TransactionType.EXPENSE))
+        val backToExpense = viewModel.await { it.inputType == TransactionType.EXPENSE }
+        assertEquals(yemek.id, backToExpense.selectedTagId)
+        assertEquals(ekGelir.id, backToExpense.selectedIncomeTagId)
+    }
+
+    @Test
+    fun filterHistoryByTag_supportsNullTagIdWithTurkishCaseInsensitiveMatch() = runBlocking {
+        val viewModel = viewModel()
+        viewModel.await { it.isReady && it.tags.isNotEmpty() }
+
+        viewModel.onEvent(YekunUiEvent.SubmitQuickSalary("45000"))
+        viewModel.await { it.totalTransactionCount == 1 }
+
+        viewModel.onEvent(
+            YekunUiEvent.FilterHistoryByTag(HistoryTagFilter(tagId = null, tagName = "maaş"))
+        )
+        val filtered = viewModel.await { it.historyTagFilter != null && it.showHistorySheet }
+        assertEquals(1, filtered.dayGroups.sumOf { it.transactions.size })
+        assertEquals(4500000L, filtered.historyIncomeKurus)
+
+        viewModel.onEvent(
+            YekunUiEvent.FilterHistoryByTag(HistoryTagFilter(tagId = null, tagName = "İade"))
+        )
+        val unmatched = viewModel.await { it.historyTagFilter?.tagName == "İade" }
+        assertEquals(0, unmatched.dayGroups.sumOf { it.transactions.size })
     }
 
     @Test
