@@ -54,5 +54,9 @@ class LocalUiControlTest {
             base.toLedgerQuery(),
             base.copy(historyTagFilter = HistoryTagFilter(tagId = 2L, tagName = "Fatura")).toLedgerQuery()
         )
+        assertNotEquals(
+            base.toLedgerQuery(),
+            base.copy(historySearchQuery = "market").toLedgerQuery()
+        )
     }
 }

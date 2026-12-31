@@ -182,12 +182,6 @@ fun YekunAppTheme(
     val systemDark = isSystemInDarkTheme()
     val context = LocalContext.current
 
-    val useDark = when (themeMode) {
-        AppThemeMode.BUCKWHEAT_LIGHT -> false
-        AppThemeMode.OLED_DARK -> true
-        AppThemeMode.SYSTEM_DYNAMIC -> systemDark
-    }
-
     val colorScheme = when (themeMode) {
         AppThemeMode.BUCKWHEAT_LIGHT -> BuckwheatLightScheme
         AppThemeMode.OLED_DARK -> OledDarkScheme
@@ -220,7 +214,8 @@ fun YekunAppTheme(
                     chipUnselectedBg = colorScheme.surfaceContainerHigh,
                     chipUnselectedFg = colorScheme.onSurface,
                     subtleBorder = colorScheme.outlineVariant,
-                    handleColor = colorScheme.outline
+                    handleColor = colorScheme.outline,
+                    mutedText = colorScheme.onSurfaceVariant
                 )
             } else {
                 BuckwheatLightExtras.copy(
@@ -237,7 +232,8 @@ fun YekunAppTheme(
                     chipUnselectedBg = colorScheme.surfaceContainerLow,
                     chipUnselectedFg = colorScheme.onSurface,
                     subtleBorder = colorScheme.outlineVariant,
-                    handleColor = colorScheme.outline
+                    handleColor = colorScheme.outline,
+                    mutedText = colorScheme.onSurfaceVariant
                 )
             }
         }

@@ -22,14 +22,28 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.Settings
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.DatePicker
+import androidx.compose.material3.DatePickerDialog
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.minimumInteractiveComponentSize
+import androidx.compose.material3.rememberDatePickerState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -62,7 +76,10 @@ import com.lyldz.yekun.ui.components.GlowingBalanceText
 import com.lyldz.yekun.ui.components.TagChipRow
 import com.lyldz.yekun.ui.icons.YekunIcons
 import com.lyldz.yekun.ui.theme.YekunTheme
+import java.time.Instant
+import java.time.LocalDate
 import java.time.YearMonth
+import java.time.ZoneOffset
 
 @Composable
 fun MainCalculatorScreen(
@@ -152,7 +169,7 @@ private fun TopBalanceCard(
                 onEvent = onEvent,
                 modifier = Modifier
                     .padding(horizontal = 16.dp)
-                    .padding(bottom = 4.dp)
+                    .padding(bottom = if (state.update.showBanner) 2.dp else 4.dp)
             )
         }
 
@@ -172,13 +189,22 @@ private fun TopBalanceCard(
             modifier = Modifier.padding(top = 2.dp)
         )
 
+        QuickMetaRow(
+            draftNote = state.draftNote,
+            draftDate = state.draftDate,
+            today = state.today,
+            onNoteChanged = { onEvent(YekunUiEvent.SetDraftNote(it)) },
+            onDateChanged = { onEvent(YekunUiEvent.SetDraftDate(it)) },
+            modifier = Modifier.padding(top = 4.dp)
+        )
+
         TagChipRow(
             tags = state.activeTags,
             selectedTagId = state.activeSelectedTagId,
             hapticsEnabled = state.settings.hapticsEnabled,
             onTagSelected = { tagId -> onEvent(YekunUiEvent.TagSelected(tagId)) },
             onAddTagClick = { onEvent(YekunUiEvent.SetAddTagDialogVisible(true)) },
-            modifier = Modifier.padding(top = 8.dp)
+            modifier = Modifier.padding(top = 4.dp)
         )
 
         DragHandle(
@@ -335,6 +361,7 @@ private fun TopBarIconButton(
     val colors = YekunTheme.colors
     Box(
         modifier = modifier
+            .minimumInteractiveComponentSize()
             .size(40.dp)
             .clip(CircleShape)
             .background(colors.chipUnselectedBg)
@@ -392,6 +419,7 @@ private fun QuickStartPill(
         )
         Box(
             modifier = Modifier
+                .minimumInteractiveComponentSize()
                 .size(32.dp)
                 .clip(CircleShape)
                 .clickable { onEvent(YekunUiEvent.DismissQuickStartHint) },
@@ -438,6 +466,7 @@ private fun CenterDisplay(
         )
         Spacer(modifier = Modifier.height(2.dp))
         Row(
+            modifier = Modifier.padding(horizontal = 16.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(10.dp)
         ) {
@@ -445,13 +474,19 @@ private fun CenterDisplay(
                 text = "+" + TurkishCurrencyFormatter.formatKurus(summary.totalIncomeKurus, symbol),
                 color = colors.incomeColor.copy(alpha = 0.85f),
                 style = MaterialTheme.typography.labelMedium.copy(fontFeatureSettings = "tnum"),
-                maxLines = 1
+                modifier = Modifier.weight(1f, fill = false),
+                maxLines = 1,
+                softWrap = false,
+                overflow = TextOverflow.Ellipsis
             )
             Text(
                 text = "−" + TurkishCurrencyFormatter.formatKurus(summary.totalExpenseKurus, symbol),
                 color = colors.expenseColor.copy(alpha = 0.85f),
                 style = MaterialTheme.typography.labelMedium.copy(fontFeatureSettings = "tnum"),
-                maxLines = 1
+                modifier = Modifier.weight(1f, fill = false),
+                maxLines = 1,
+                softWrap = false,
+                overflow = TextOverflow.Ellipsis
             )
         }
     }
@@ -600,6 +635,212 @@ private fun LiveInputReadout(
                 fontFeatureSettings = "tnum"
             )
         )
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun QuickMetaRow(
+    draftNote: String,
+    draftDate: LocalDate?,
+    today: LocalDate,
+    onNoteChanged: (String) -> Unit,
+    onDateChanged: (LocalDate?) -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val colors = YekunTheme.colors
+    var showNoteDialog by remember { mutableStateOf(false) }
+    var showDateMenu by remember { mutableStateOf(false) }
+    var showDatePicker by remember { mutableStateOf(false) }
+
+    val dateLabel = remember(draftDate, today) {
+        when {
+            draftDate == null || draftDate == today -> "Bugün"
+            draftDate == today.minusDays(1) -> "Dün"
+            else -> PeriodHelper.formatShortDate(draftDate)
+        }
+    }
+    val hasNote = draftNote.isNotBlank()
+    val hasCustomDate = draftDate != null && draftDate != today
+
+    Row(
+        modifier = modifier
+            .fillMaxWidth()
+            .padding(horizontal = 16.dp),
+        horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Box {
+            Row(
+                modifier = Modifier
+                    .minimumInteractiveComponentSize()
+                    .clip(RoundedCornerShape(50))
+                    .background(
+                        if (hasCustomDate) colors.chipSelectedBg.copy(alpha = 0.18f) else colors.chipUnselectedBg
+                    )
+                    .border(
+                        width = 1.dp,
+                        color = if (hasCustomDate) MaterialTheme.colorScheme.primary else colors.subtleBorder,
+                        shape = RoundedCornerShape(50)
+                    )
+                    .clickable(role = Role.Button) { showDateMenu = true }
+                    .padding(horizontal = 10.dp, vertical = 5.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(5.dp)
+            ) {
+                Icon(
+                    imageVector = YekunIcons.Calendar,
+                    contentDescription = "Tarih seç",
+                    tint = if (hasCustomDate) MaterialTheme.colorScheme.primary else colors.mutedText,
+                    modifier = Modifier.size(14.dp)
+                )
+                Text(
+                    text = dateLabel,
+                    style = MaterialTheme.typography.labelMedium,
+                    color = if (hasCustomDate) MaterialTheme.colorScheme.primary else colors.chipUnselectedFg,
+                    maxLines = 1
+                )
+            }
+
+            DropdownMenu(
+                expanded = showDateMenu,
+                onDismissRequest = { showDateMenu = false }
+            ) {
+                DropdownMenuItem(
+                    text = { Text("Bugün") },
+                    onClick = {
+                        onDateChanged(null)
+                        showDateMenu = false
+                    }
+                )
+                DropdownMenuItem(
+                    text = { Text("Dün") },
+                    onClick = {
+                        onDateChanged(today.minusDays(1))
+                        showDateMenu = false
+                    }
+                )
+                DropdownMenuItem(
+                    text = { Text("Tarih seç...") },
+                    onClick = {
+                        showDateMenu = false
+                        showDatePicker = true
+                    }
+                )
+            }
+        }
+
+        Row(
+            modifier = Modifier
+                .weight(1f, fill = false)
+                .minimumInteractiveComponentSize()
+                .clip(RoundedCornerShape(50))
+                .background(
+                    if (hasNote) colors.chipSelectedBg.copy(alpha = 0.18f) else colors.chipUnselectedBg
+                )
+                .border(
+                    width = 1.dp,
+                    color = if (hasNote) MaterialTheme.colorScheme.primary else colors.subtleBorder,
+                    shape = RoundedCornerShape(50)
+                )
+                .clickable(role = Role.Button) { showNoteDialog = true }
+                .padding(horizontal = 10.dp, vertical = 5.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(5.dp)
+        ) {
+            Icon(
+                imageVector = Icons.Rounded.Edit,
+                contentDescription = "Hızlı not",
+                tint = if (hasNote) MaterialTheme.colorScheme.primary else colors.mutedText,
+                modifier = Modifier.size(14.dp)
+            )
+            Text(
+                text = if (hasNote) draftNote else "Not",
+                style = MaterialTheme.typography.labelMedium,
+                color = if (hasNote) MaterialTheme.colorScheme.primary else colors.chipUnselectedFg,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
+    }
+
+    if (showNoteDialog) {
+        var noteInput by remember(draftNote) { mutableStateOf(draftNote) }
+        AlertDialog(
+            onDismissRequest = { showNoteDialog = false },
+            title = { Text("Hızlı Not") },
+            text = {
+                OutlinedTextField(
+                    value = noteInput,
+                    onValueChange = { noteInput = it.take(200) },
+                    label = { Text("Not (isteğe bağlı)") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        onNoteChanged(noteInput.trim())
+                        showNoteDialog = false
+                    }
+                ) {
+                    Text("Kaydet")
+                }
+            },
+            dismissButton = {
+                Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                    if (draftNote.isNotEmpty()) {
+                        TextButton(
+                            onClick = {
+                                onNoteChanged("")
+                                showNoteDialog = false
+                            }
+                        ) {
+                            Text("Temizle")
+                        }
+                    }
+                    TextButton(onClick = { showNoteDialog = false }) {
+                        Text("İptal")
+                    }
+                }
+            }
+        )
+    }
+
+    if (showDatePicker) {
+        val initialDate = draftDate ?: today
+        val initialUtcMillis = initialDate
+            .atStartOfDay(ZoneOffset.UTC)
+            .toInstant()
+            .toEpochMilli()
+        val datePickerState = rememberDatePickerState(initialSelectedDateMillis = initialUtcMillis)
+
+        DatePickerDialog(
+            onDismissRequest = { showDatePicker = false },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        datePickerState.selectedDateMillis?.let { pickedUtcMillis ->
+                            val pickedDate = Instant.ofEpochMilli(pickedUtcMillis)
+                                .atZone(ZoneOffset.UTC)
+                                .toLocalDate()
+                            onDateChanged(if (pickedDate == today) null else pickedDate)
+                        }
+                        showDatePicker = false
+                    }
+                ) {
+                    Text("Seç")
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showDatePicker = false }) {
+                    Text("Vazgeç")
+                }
+            }
+        ) {
+            DatePicker(state = datePickerState)
+        }
     }
 }
 

@@ -97,6 +97,8 @@ class YekunViewModel(
         base.copy(
             inputType = ctrl.inputType,
             rawInput = ctrl.rawInput,
+            draftNote = ctrl.draftNote,
+            draftDate = ctrl.draftDate,
             showReportSheet = ctrl.showReportSheet,
             showHistorySheet = ctrl.showHistorySheet,
             showSettingsScreen = ctrl.showSettingsScreen,
@@ -147,6 +149,12 @@ class YekunViewModel(
             YekunUiEvent.ClearInput ->
                 _control.update { it.copy(rawInput = "") }
 
+            is YekunUiEvent.SetDraftNote ->
+                _control.update { it.copy(draftNote = event.note.take(200)) }
+
+            is YekunUiEvent.SetDraftDate ->
+                _control.update { it.copy(draftDate = event.date) }
+
             is YekunUiEvent.InputTypeChanged ->
                 _control.update { it.copy(inputType = event.type) }
 
@@ -165,7 +173,8 @@ class YekunViewModel(
                 _control.update {
                     it.copy(
                         selectedMonthKey = event.monthKey,
-                        historyFilter = HistoryFilter.ACTIVE_MONTH
+                        historyFilter = HistoryFilter.ACTIVE_MONTH,
+                        draftDate = null
                     )
                 }
 
@@ -181,8 +190,16 @@ class YekunViewModel(
                     )
                 }
 
+            is YekunUiEvent.SetHistorySearchQuery ->
+                _control.update { it.copy(historySearchQuery = event.query) }
+
             is YekunUiEvent.SetHistorySheetVisible ->
-                _control.update { it.copy(showHistorySheet = event.visible) }
+                _control.update {
+                    it.copy(
+                        showHistorySheet = event.visible,
+                        historySearchQuery = if (!event.visible) "" else it.historySearchQuery
+                    )
+                }
 
             is YekunUiEvent.SetReportSheetVisible ->
                 _control.update { it.copy(showReportSheet = event.visible) }
@@ -292,7 +309,19 @@ class YekunViewModel(
             return
         }
 
-        val timestamp = resolveTimestampForMonth(control.selectedMonthKey)
+        val draftDate = control.draftDate
+        val timestamp = if (draftDate != null) {
+            val nowTime = LocalDateTime.now(clock).toLocalTime()
+            draftDate.atTime(nowTime).atZone(clock.zone).toInstant().toEpochMilli()
+        } else {
+            resolveTimestampForMonth(control.selectedMonthKey)
+        }
+        val monthKey = if (draftDate != null) {
+            PeriodHelper.monthKeyOf(draftDate)
+        } else {
+            control.selectedMonthKey
+        }
+        val note = control.draftNote.trim()
         val chosenTag = if (control.inputType == TransactionType.INCOME) {
             val selectedIncome = control.selectedIncomeTagId?.let { id ->
                 snapshot.incomeTags.firstOrNull { it.id == id }
@@ -311,8 +340,9 @@ class YekunViewModel(
                 type = control.inputType,
                 amountKurus = kurus,
                 tag = chosenTag,
+                note = note,
                 timestampMillis = timestamp,
-                monthKey = control.selectedMonthKey
+                monthKey = monthKey
             )
             if (snapshot.showQuickStartHint) {
                 repository.setQuickStartDismissed(true)
@@ -320,6 +350,8 @@ class YekunViewModel(
             _control.update {
                 it.copy(
                     rawInput = "",
+                    draftNote = "",
+                    draftDate = null,
                     pulseTick = it.pulseTick + 1
                 )
             }

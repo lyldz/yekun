@@ -59,12 +59,15 @@ data class YekunUiState(
     val reportBalanceStatus: BalanceStatus = BalanceStatus.HEALTHY,
     val inputType: TransactionType = TransactionType.EXPENSE,
     val rawInput: String = "",
+    val draftNote: String = "",
+    val draftDate: LocalDate? = null,
     val tags: List<Tag> = emptyList(),
     val incomeTags: List<Tag> = emptyList(),
     val selectedTagId: Long? = null,
     val selectedIncomeTagId: Long? = null,
     val historyFilter: HistoryFilter = HistoryFilter.ACTIVE_MONTH,
     val historyTagFilter: HistoryTagFilter? = null,
+    val historySearchQuery: String = "",
     val historyPeriodMeta: PeriodMeta = PeriodMeta("", "", 0),
     val historyIncomeKurus: Long = 0L,
     val historyExpenseKurus: Long = 0L,
@@ -125,6 +128,8 @@ sealed interface YekunUiEvent {
     data object CommaPressed : YekunUiEvent
     data object BackspacePressed : YekunUiEvent
     data object ClearInput : YekunUiEvent
+    data class SetDraftNote(val note: String) : YekunUiEvent
+    data class SetDraftDate(val date: LocalDate?) : YekunUiEvent
     data class InputTypeChanged(val type: TransactionType) : YekunUiEvent
     data class TagSelected(val tagId: Long) : YekunUiEvent
     data object SubmitTransaction : YekunUiEvent
@@ -132,6 +137,7 @@ sealed interface YekunUiEvent {
     data class SelectMonth(val monthKey: String) : YekunUiEvent
     data class SelectHistoryFilter(val filter: HistoryFilter) : YekunUiEvent
     data class FilterHistoryByTag(val filter: HistoryTagFilter?) : YekunUiEvent
+    data class SetHistorySearchQuery(val query: String) : YekunUiEvent
 
     data class SetHistorySheetVisible(val visible: Boolean) : YekunUiEvent
     data class SetReportSheetVisible(val visible: Boolean) : YekunUiEvent

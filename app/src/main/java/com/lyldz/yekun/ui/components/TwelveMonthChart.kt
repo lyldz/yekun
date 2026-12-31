@@ -176,10 +176,13 @@ fun TwelveMonthChart(
                 summaries.forEach { summary ->
                     val isSelected = summary.monthKey == selectedMonthKey
                     Text(
-                        text = PeriodHelper.shortMonthName(summary.monthKey).take(1),
+                        text = PeriodHelper.shortMonthName(summary.monthKey),
                         modifier = Modifier.weight(1f),
                         textAlign = TextAlign.Center,
-                        fontSize = 11.sp,
+                        fontSize = 9.sp,
+                        letterSpacing = (-0.2).sp,
+                        maxLines = 1,
+                        softWrap = false,
                         fontWeight = if (isSelected) FontWeight.ExtraBold else FontWeight.Medium,
                         color = if (isSelected) MaterialTheme.colorScheme.primary else colors.mutedText
                     )

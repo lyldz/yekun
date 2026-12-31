@@ -7,6 +7,7 @@ import com.lyldz.yekun.domain.PeriodHelper
 import com.lyldz.yekun.domain.Tag
 import com.lyldz.yekun.domain.Transaction
 import com.lyldz.yekun.domain.TransactionType
+import com.lyldz.yekun.domain.TurkishCurrencyFormatter
 import com.lyldz.yekun.domain.UserSettings
 import com.lyldz.yekun.domain.normalizeTurkishTagName
 import java.time.YearMonth
@@ -68,7 +69,7 @@ internal object LedgerUiProjection {
             expenseKurus = reportExpense
         )
 
-        val filteredHistory = if (resolvedTagFilter != null) {
+        val filteredByTag = if (resolvedTagFilter != null) {
             if (resolvedTagFilter.tagId != null) {
                 periodTransactionsUnfilteredByTag.filter { it.tagId == resolvedTagFilter.tagId }
             } else {
@@ -79,6 +80,24 @@ internal object LedgerUiProjection {
             }
         } else {
             periodTransactionsUnfilteredByTag
+        }
+
+        val normalizedSearch = normalizeTurkishTagName(query.historySearchQuery)
+        val filteredHistory = if (normalizedSearch.isNotEmpty()) {
+            filteredByTag.filter { tx ->
+                val noteMatches = normalizeTurkishTagName(tx.note).contains(normalizedSearch)
+                val tagMatches = normalizeTurkishTagName(tx.tagName).contains(normalizedSearch)
+                val formattedAmount = TurkishCurrencyFormatter.formatKurus(
+                    tx.amountKurus,
+                    settings.currency.symbol
+                )
+                val plainAmount = TurkishCurrencyFormatter.formatKurusPlain(tx.amountKurus)
+                val amountMatches = normalizeTurkishTagName(formattedAmount).contains(normalizedSearch) ||
+                    normalizeTurkishTagName(plainAmount).contains(normalizedSearch)
+                noteMatches || tagMatches || amountMatches
+            }
+        } else {
+            filteredByTag
         }
 
         val (historyIncome, historyExpense) = LedgerCalculator.computeTotals(filteredHistory)
@@ -112,6 +131,7 @@ internal object LedgerUiProjection {
             selectedIncomeTagId = resolvedSelectedIncomeTagId,
             historyFilter = query.historyFilter,
             historyTagFilter = resolvedTagFilter,
+            historySearchQuery = query.historySearchQuery,
             historyPeriodMeta = periodMeta,
             historyIncomeKurus = historyIncome,
             historyExpenseKurus = historyExpense,

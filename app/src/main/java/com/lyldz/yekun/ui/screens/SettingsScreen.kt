@@ -18,6 +18,10 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -37,13 +41,15 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -80,7 +86,7 @@ fun SettingsScreen(
     modifier: Modifier = Modifier
 ) {
     val colors = YekunTheme.colors
-    var resetStep by remember { mutableStateOf(0) }
+    var resetStep by rememberSaveable { mutableIntStateOf(0) }
 
     Box(
         modifier = modifier
@@ -126,8 +132,13 @@ fun SettingsScreen(
                     )
                     SettingsSwitchCard(
                         title = "Parıltı Efekti",
-                        description = "OLED koyu temada bakiye etrafında ışıltılı vurgu",
+                        description = if (colors.isDark) {
+                            "OLED koyu temada bakiye etrafında ışıltılı vurgu"
+                        } else {
+                            "Yalnızca koyu temada etkin"
+                        },
                         checked = state.settings.glowEnabled,
+                        enabled = colors.isDark,
                         onCheckedChange = { enabled ->
                             onEvent(YekunUiEvent.SetGlowEnabled(enabled))
                         }
@@ -201,15 +212,14 @@ fun SettingsScreen(
                 }
             }
 
-            item(key = "settings_tags_list") {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    state.tags.forEach { tag ->
-                        TagManagementRow(
-                            tag = tag,
-                            onClick = { onEvent(YekunUiEvent.SetEditingTag(tag)) }
-                        )
-                    }
-                }
+            items(
+                items = state.tags,
+                key = { tag -> "settings_tag_${tag.id}" }
+            ) { tag ->
+                TagManagementRow(
+                    tag = tag,
+                    onClick = { onEvent(YekunUiEvent.SetEditingTag(tag)) }
+                )
             }
 
             item(key = "settings_data") {
@@ -245,7 +255,8 @@ fun SettingsScreen(
             item(key = "settings_footer") {
                 Text(
                     text = "Yekün · v${BuildConfig.VERSION_NAME} · İnternet yalnızca " +
-                        "güncelleme denetimi ve isteğe bağlı Drive yedeği için kullanılır",
+                        "güncelleme denetimi, döviz çevirici kurları ve isteğe bağlı " +
+                        "Drive yedeği için kullanılır",
                     style = MaterialTheme.typography.labelSmall,
                     color = colors.mutedText,
                     modifier = Modifier
@@ -606,6 +617,7 @@ private fun SettingsCircleButton(
     val colors = YekunTheme.colors
     Box(
         modifier = modifier
+            .minimumInteractiveComponentSize()
             .size(40.dp)
             .clip(CircleShape)
             .background(colors.chipUnselectedBg)
@@ -638,7 +650,9 @@ private fun ThemeSelector(
     val shape = RoundedCornerShape(18.dp)
 
     Column(
-        modifier = modifier.fillMaxWidth(),
+        modifier = modifier
+            .fillMaxWidth()
+            .selectableGroup(),
         verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
         AppThemeMode.entries.forEach { mode ->
@@ -653,7 +667,11 @@ private fun ThemeSelector(
                         color = if (selected) MaterialTheme.colorScheme.primary else colors.subtleBorder,
                         shape = shape
                     )
-                    .clickable(role = Role.RadioButton) { onSelect(mode) }
+                    .selectable(
+                        selected = selected,
+                        role = Role.RadioButton,
+                        onClick = { onSelect(mode) }
+                    )
                     .padding(horizontal = 14.dp, vertical = 12.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(12.dp)
@@ -711,7 +729,8 @@ private fun SettingsSwitchCard(
     description: String,
     checked: Boolean,
     onCheckedChange: (Boolean) -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    enabled: Boolean = true
 ) {
     val colors = YekunTheme.colors
     val shape = RoundedCornerShape(18.dp)
@@ -719,10 +738,16 @@ private fun SettingsSwitchCard(
     Row(
         modifier = modifier
             .fillMaxWidth()
+            .alpha(if (enabled) 1f else 0.5f)
             .clip(shape)
             .background(colors.elevatedCard)
             .border(1.dp, colors.subtleBorder, shape)
-            .clickable(role = Role.Switch) { onCheckedChange(!checked) }
+            .toggleable(
+                value = checked,
+                enabled = enabled,
+                role = Role.Switch,
+                onValueChange = onCheckedChange
+            )
             .padding(horizontal = 14.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(12.dp)
@@ -748,7 +773,8 @@ private fun SettingsSwitchCard(
         }
         Switch(
             checked = checked,
-            onCheckedChange = onCheckedChange,
+            enabled = enabled,
+            onCheckedChange = null,
             colors = SwitchDefaults.colors(
                 checkedThumbColor = colors.chipSelectedFg,
                 checkedTrackColor = colors.chipSelectedBg,
@@ -784,7 +810,9 @@ private fun CurrencySelector(
             maxLines = 1
         )
         Row(
-            modifier = Modifier.fillMaxWidth(),
+            modifier = Modifier
+                .fillMaxWidth()
+                .selectableGroup(),
             horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             CurrencyOption.entries.forEach { option ->
@@ -793,6 +821,7 @@ private fun CurrencySelector(
                     modifier = Modifier
                         .weight(1f)
                         .height(42.dp)
+                        .minimumInteractiveComponentSize()
                         .clip(RoundedCornerShape(50))
                         .background(
                             if (isSelected) colors.chipSelectedBg else colors.chipUnselectedBg
@@ -804,7 +833,11 @@ private fun CurrencySelector(
                                 Modifier
                             }
                         )
-                        .clickable(role = Role.RadioButton) { onSelect(option) },
+                        .selectable(
+                            selected = isSelected,
+                            role = Role.RadioButton,
+                            onClick = { onSelect(option) }
+                        ),
                     contentAlignment = Alignment.Center
                 ) {
                     Text(
