@@ -23,6 +23,14 @@ val YekunTypography = Typography(
         letterSpacing = (-0.8).sp,
         fontFeatureSettings = "tnum"
     ),
+    headlineLarge = TextStyle(
+        fontFamily = FontFamily.SansSerif,
+        fontWeight = FontWeight.Bold,
+        fontSize = 32.sp,
+        lineHeight = 38.sp,
+        letterSpacing = (-0.6).sp,
+        fontFeatureSettings = "tnum"
+    ),
     headlineMedium = TextStyle(
         fontFamily = FontFamily.SansSerif,
         fontWeight = FontWeight.Bold,

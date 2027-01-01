@@ -13,6 +13,7 @@ import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Switch
@@ -22,6 +23,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -41,24 +43,31 @@ fun UpdatesSettingsSection(
     onInstallReady: () -> Unit,
     onShowNotes: () -> Unit,
     onCancelDownload: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    showHeader: Boolean = true
 ) {
     val colors = YekunTheme.colors
-    val shape = RoundedCornerShape(18.dp)
+    val shape = RoundedCornerShape(20.dp)
     val busy = update.isChecking || update.isDownloading
+    val hasDownloadAction = !update.isDownloading && (
+        update.phase == UpdatePhase.AVAILABLE ||
+            (update.phase == UpdatePhase.ERROR && update.latestVersionName != null)
+        )
 
     Column(
         modifier = modifier.fillMaxWidth(),
         verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
-        Text(
-            text = "Güncellemeler",
-            modifier = Modifier.padding(top = 4.dp),
-            style = MaterialTheme.typography.titleMedium,
-            color = colors.keyContent,
-            fontWeight = FontWeight.Bold,
-            maxLines = 1
-        )
+        if (showHeader) {
+            Text(
+                text = "Güncellemeler",
+                modifier = Modifier.padding(top = 4.dp),
+                style = MaterialTheme.typography.titleLarge,
+                color = colors.keyContent,
+                fontWeight = FontWeight.Bold,
+                maxLines = 1
+            )
+        }
 
         Column(
             modifier = Modifier
@@ -66,35 +75,197 @@ fun UpdatesSettingsSection(
                 .clip(shape)
                 .background(colors.elevatedCard)
                 .border(1.dp, colors.subtleBorder, shape)
-                .padding(14.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
-            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                Text(
-                    text = "Mevcut sürüm",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = colors.mutedText
-                )
-                Text(
-                    text = formatCurrentVersion(),
-                    style = MaterialTheme.typography.titleSmall,
-                    fontWeight = FontWeight.SemiBold,
-                    color = colors.keyContent,
-                    maxLines = 1
-                )
-            }
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(16.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    Column(
+                        modifier = Modifier.weight(1f),
+                        verticalArrangement = Arrangement.spacedBy(2.dp)
+                    ) {
+                        Text(
+                            text = "Mevcut sürüm",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = colors.mutedText
+                        )
+                        Text(
+                            text = formatCurrentVersion(),
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.Bold,
+                            color = colors.keyContent,
+                            maxLines = 1
+                        )
+                    }
+                    UpdateStatusPill(update = update)
+                }
 
-            updateStatusLine(update)
-
-            if (update.phase == UpdatePhase.AVAILABLE) {
-                formatLatestVersion(update.latestVersionName)?.let { latest ->
+                if (update.phase == UpdatePhase.ERROR && !update.errorMessage.isNullOrBlank()) {
                     Text(
-                        text = "Yeni sürüm: $latest" +
-                            if (update.apkSizeBytes > 0L) {
-                                " · ${formatUpdateSize(update.apkSizeBytes)}"
+                        text = update.errorMessage,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.error,
+                        maxLines = 3,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+
+                if (update.phase == UpdatePhase.AVAILABLE) {
+                    formatLatestVersion(update.latestVersionName)?.let { latest ->
+                        Text(
+                            text = "Yeni sürüm: $latest" +
+                                if (update.apkSizeBytes > 0L) {
+                                    " · ${formatUpdateSize(update.apkSizeBytes)}"
+                                } else {
+                                    ""
+                                },
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = colors.mutedText,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                }
+
+                if (update.phase == UpdatePhase.DOWNLOADING || update.phase == UpdatePhase.VERIFYING) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        CircularProgressIndicator(
+                            modifier = Modifier.size(18.dp),
+                            strokeWidth = 2.dp,
+                            color = MaterialTheme.colorScheme.primary
+                        )
+                        Text(
+                            text = if (update.phase == UpdatePhase.DOWNLOADING) {
+                                "İndiriliyor... %${updateProgressPercent(update.progress)}"
                             } else {
-                                ""
+                                "SHA-256 doğrulanıyor..."
                             },
+                            style = MaterialTheme.typography.bodySmall,
+                            color = colors.mutedText
+                        )
+                    }
+                }
+
+                if (update.phase == UpdatePhase.READY_TO_INSTALL) {
+                    Text(
+                        text = "İndirme doğrulandı. Kurulum için sistem ekranı açılacak; " +
+                            "imza uyuşmazlığı gibi bir nedenle başarısız olursa eski " +
+                            "sürümü kaldırıp tekrar deneyin.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = colors.mutedText
+                    )
+                }
+
+                Column(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    if (update.phase == UpdatePhase.READY_TO_INSTALL) {
+                        Button(
+                            onClick = onInstallReady,
+                            shape = RoundedCornerShape(14.dp),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Text("Kurulumu Başlat", fontWeight = FontWeight.SemiBold)
+                        }
+                    }
+
+                    if (hasDownloadAction) {
+                        Button(
+                            onClick = onDownloadAndInstall,
+                            enabled = !busy,
+                            shape = RoundedCornerShape(14.dp),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Text(
+                                text = if (update.phase == UpdatePhase.ERROR) {
+                                    "Yeniden Dene"
+                                } else {
+                                    "İndir ve Kur"
+                                },
+                                fontWeight = FontWeight.SemiBold,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                    }
+
+                    if (update.isDownloading) {
+                        OutlinedButton(
+                            onClick = onCancelDownload,
+                            shape = RoundedCornerShape(14.dp),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Text(
+                                text = "İptal",
+                                fontWeight = FontWeight.SemiBold,
+                                maxLines = 1
+                            )
+                        }
+                    } else if (hasDownloadAction || update.phase == UpdatePhase.READY_TO_INSTALL) {
+                        OutlinedButton(
+                            onClick = onCheckUpdates,
+                            enabled = !busy,
+                            shape = RoundedCornerShape(14.dp),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Text(
+                                text = if (update.isChecking) {
+                                    "Denetleniyor..."
+                                } else {
+                                    "Güncellemeleri Denetle"
+                                },
+                                fontWeight = FontWeight.SemiBold,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                    } else {
+                        Button(
+                            onClick = onCheckUpdates,
+                            enabled = !busy,
+                            shape = RoundedCornerShape(14.dp),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Text(
+                                text = if (update.isChecking) {
+                                    "Denetleniyor..."
+                                } else {
+                                    "Güncellemeleri Denetle"
+                                },
+                                fontWeight = FontWeight.SemiBold,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                    }
+
+                    if (update.phase == UpdatePhase.AVAILABLE ||
+                        update.phase == UpdatePhase.READY_TO_INSTALL
+                    ) {
+                        OutlinedButton(
+                            onClick = onShowNotes,
+                            shape = RoundedCornerShape(14.dp),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Text("Sürüm Notları", fontWeight = FontWeight.SemiBold)
+                        }
+                    }
+                }
+
+                if (update.lastCheckedAtMillis > 0L) {
+                    Text(
+                        text = "Son kontrol: ${formatUpdateTimestamp(update.lastCheckedAtMillis)}",
                         style = MaterialTheme.typography.bodySmall,
                         color = colors.mutedText,
                         maxLines = 1,
@@ -103,129 +274,17 @@ fun UpdatesSettingsSection(
                 }
             }
 
-            if (update.phase == UpdatePhase.DOWNLOADING || update.phase == UpdatePhase.VERIFYING) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(10.dp)
-                ) {
-                    CircularProgressIndicator(
-                        modifier = Modifier.size(18.dp),
-                        strokeWidth = 2.dp,
-                        color = MaterialTheme.colorScheme.primary
-                    )
-                    Text(
-                        text = if (update.phase == UpdatePhase.DOWNLOADING) {
-                            "İndiriliyor... %${updateProgressPercent(update.progress)}"
-                        } else {
-                            "SHA-256 doğrulanıyor..."
-                        },
-                        style = MaterialTheme.typography.bodySmall,
-                        color = colors.mutedText
-                    )
-                }
-            }
-
-            if (update.phase == UpdatePhase.READY_TO_INSTALL) {
-                Text(
-                    text = "İndirme doğrulandı. Kurulum için sistem ekranı açılacak; " +
-                        "imza uyuşmazlığı gibi bir nedenle başarısız olursa eski " +
-                        "sürümü kaldırıp tekrar deneyin.",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = colors.mutedText
-                )
-            }
-
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(10.dp)
-            ) {
-                Button(
-                    onClick = onCheckUpdates,
-                    enabled = !busy,
-                    shape = RoundedCornerShape(14.dp),
-                    modifier = Modifier.weight(1f)
-                ) {
-                    Text(
-                        text = if (update.isChecking) "Denetleniyor..." else "Güncellemeleri Denetle",
-                        fontWeight = FontWeight.SemiBold,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                }
-                if (update.isDownloading) {
-                    OutlinedButton(
-                        onClick = onCancelDownload,
-                        shape = RoundedCornerShape(14.dp),
-                        modifier = Modifier.weight(1f)
-                    ) {
-                        Text(
-                            text = "İptal",
-                            fontWeight = FontWeight.SemiBold,
-                            maxLines = 1
-                        )
-                    }
-                } else if (update.phase == UpdatePhase.AVAILABLE ||
-                    (update.phase == UpdatePhase.ERROR && update.latestVersionName != null)
-                ) {
-                    OutlinedButton(
-                        onClick = onDownloadAndInstall,
-                        enabled = !busy,
-                        shape = RoundedCornerShape(14.dp),
-                        modifier = Modifier.weight(1f)
-                    ) {
-                        Text(
-                            text = if (update.phase == UpdatePhase.ERROR) {
-                                "Yeniden Dene"
-                            } else {
-                                "İndir ve Kur"
-                            },
-                            fontWeight = FontWeight.SemiBold,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                    }
-                }
-            }
-
-            if (update.phase == UpdatePhase.READY_TO_INSTALL) {
-                Button(
-                    onClick = onInstallReady,
-                    shape = RoundedCornerShape(14.dp),
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Text("Kurulumu Başlat", fontWeight = FontWeight.SemiBold)
-                }
-            }
-
-            if (update.phase == UpdatePhase.AVAILABLE || update.phase == UpdatePhase.READY_TO_INSTALL) {
-                OutlinedButton(
-                    onClick = onShowNotes,
-                    shape = RoundedCornerShape(14.dp),
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Text("Sürüm Notları", fontWeight = FontWeight.SemiBold)
-                }
-            }
-
-            if (update.lastCheckedAtMillis > 0L) {
-                Text(
-                    text = "Son kontrol: ${formatUpdateTimestamp(update.lastCheckedAtMillis)}",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = colors.mutedText,
-                    maxLines = 1
-                )
-            }
+            HorizontalDivider(thickness = 1.dp, color = colors.subtleBorder)
 
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .clip(RoundedCornerShape(14.dp))
                     .toggleable(
                         value = update.autoCheckEnabled,
                         role = Role.Switch,
                         onValueChange = onSetAutoCheck
                     )
-                    .padding(vertical = 4.dp),
+                    .padding(horizontal = 16.dp, vertical = 14.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(12.dp)
             ) {
@@ -238,7 +297,8 @@ fun UpdatesSettingsSection(
                         style = MaterialTheme.typography.titleSmall,
                         fontWeight = FontWeight.SemiBold,
                         color = colors.keyContent,
-                        maxLines = 1
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis
                     )
                     Text(
                         text = "Açılışta GitHub Releases'ten sessizce sürüm kontrolü yapar",
@@ -263,49 +323,82 @@ fun UpdatesSettingsSection(
 }
 
 @Composable
-private fun updateStatusLine(update: UpdateUiState) {
+private fun UpdateStatusPill(update: UpdateUiState) {
     val colors = YekunTheme.colors
-    val pair: Pair<String, androidx.compose.ui.graphics.Color> = when (update.phase) {
-        UpdatePhase.CHECKING -> "Denetleniyor..." to colors.mutedText
-        UpdatePhase.AVAILABLE -> "Yeni sürüm mevcut" to MaterialTheme.colorScheme.primary
-        UpdatePhase.DOWNLOADING -> "Yeni sürüm indiriliyor..." to colors.mutedText
-        UpdatePhase.VERIFYING -> "İndirme doğrulanıyor..." to colors.mutedText
-        UpdatePhase.READY_TO_INSTALL -> "Kuruluma hazır" to colors.incomeColor
-        UpdatePhase.ERROR -> Pair(
-            update.errorMessage ?: "Denetlenemedi. İnternet bağlantınızı kontrol edin.",
-            MaterialTheme.colorScheme.error
+    val status: Triple<String, Color, Color> = when (update.phase) {
+        UpdatePhase.CHECKING -> Triple(
+            "Denetleniyor",
+            colors.chipUnselectedBg,
+            colors.mutedText
+        )
+        UpdatePhase.AVAILABLE -> Triple(
+            "Yeni sürüm",
+            MaterialTheme.colorScheme.primaryContainer,
+            MaterialTheme.colorScheme.onPrimaryContainer
+        )
+        UpdatePhase.DOWNLOADING -> Triple(
+            "İndiriliyor",
+            colors.chipUnselectedBg,
+            MaterialTheme.colorScheme.primary
+        )
+        UpdatePhase.VERIFYING -> Triple(
+            "Doğrulanıyor",
+            colors.chipUnselectedBg,
+            MaterialTheme.colorScheme.primary
+        )
+        UpdatePhase.READY_TO_INSTALL -> Triple(
+            "Kuruluma hazır",
+            colors.chipSelectedBg,
+            colors.chipSelectedFg
+        )
+        UpdatePhase.ERROR -> Triple(
+            "Hata",
+            MaterialTheme.colorScheme.errorContainer,
+            MaterialTheme.colorScheme.onErrorContainer
         )
         UpdatePhase.IDLE -> if (update.latestVersionName == null && update.lastCheckedAtMillis > 0L) {
-            "Uygulama güncel" to colors.incomeColor
+            Triple(
+                "Güncel",
+                colors.incomeColor.copy(alpha = 0.14f),
+                colors.incomeColor
+            )
         } else {
-            "Henüz denetlenmedi" to colors.mutedText
+            Triple(
+                "Denetlenmedi",
+                colors.chipUnselectedBg,
+                colors.mutedText
+            )
         }
     }
-    val (text, color) = pair
+    val (label, bg, fg) = status
     Row(
+        modifier = Modifier
+            .clip(RoundedCornerShape(50))
+            .background(bg)
+            .padding(horizontal = 10.dp, vertical = 5.dp),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(8.dp)
+        horizontalArrangement = Arrangement.spacedBy(6.dp)
     ) {
         if (update.phase == UpdatePhase.CHECKING) {
             CircularProgressIndicator(
-                modifier = Modifier.size(14.dp),
-                strokeWidth = 2.dp,
-                color = colors.mutedText
+                modifier = Modifier.size(12.dp),
+                strokeWidth = 1.8.dp,
+                color = fg
             )
         } else {
             Box(
                 modifier = Modifier
-                    .size(8.dp)
+                    .size(7.dp)
                     .clip(RoundedCornerShape(50))
-                    .background(color)
+                    .background(fg)
             )
         }
         Text(
-            text = text,
-            style = MaterialTheme.typography.bodySmall,
-            color = color,
-            maxLines = 2,
-            overflow = TextOverflow.Ellipsis
+            text = label,
+            style = MaterialTheme.typography.labelSmall,
+            color = fg,
+            fontWeight = FontWeight.SemiBold,
+            maxLines = 1
         )
     }
 }

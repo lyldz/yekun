@@ -1,24 +1,36 @@
 package com.lyldz.yekun.ui.screens
 
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.selection.toggleable
@@ -34,6 +46,7 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
@@ -43,17 +56,24 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -62,15 +82,41 @@ import com.lyldz.yekun.BuildConfig
 import com.lyldz.yekun.domain.AppThemeMode
 import com.lyldz.yekun.domain.CurrencyOption
 import com.lyldz.yekun.domain.Tag
+import com.lyldz.yekun.ui.UpdatePhase
+import com.lyldz.yekun.ui.UpdatesSettingsSection
 import com.lyldz.yekun.ui.YekunUiEvent
 import com.lyldz.yekun.ui.YekunUiState
-import com.lyldz.yekun.ui.UpdatesSettingsSection
 import com.lyldz.yekun.ui.icons.YekunIcons
 import com.lyldz.yekun.ui.theme.YekunTheme
+import kotlinx.coroutines.launch
 import java.time.Instant
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.util.Locale
+
+private val SettingsCardShape = RoundedCornerShape(20.dp)
+
+private enum class SettingsTab(
+    val label: String,
+    val subtitle: String
+) {
+    GENERAL(
+        label = "Genel",
+        subtitle = "Tema, para birimi ve cihaz tercihleri"
+    ),
+    TAGS(
+        label = "Etiketler",
+        subtitle = "Kategori etiketlerini düzenle veya yenisini ekle"
+    ),
+    DATA(
+        label = "Veri",
+        subtitle = "Yedekleme, geri yükleme ve dışa aktarım"
+    ),
+    APP(
+        label = "Uygulama",
+        subtitle = "Sürüm bilgisi ve güncelleme denetimi"
+    )
+}
 
 @Composable
 fun SettingsScreen(
@@ -86,51 +132,293 @@ fun SettingsScreen(
     modifier: Modifier = Modifier
 ) {
     val colors = YekunTheme.colors
+    val scope = rememberCoroutineScope()
     var resetStep by rememberSaveable { mutableIntStateOf(0) }
+    val pagerState = rememberPagerState(
+        initialPage = 0,
+        pageCount = { SettingsTab.entries.size }
+    )
+    val currentTab = SettingsTab.entries[pagerState.currentPage]
+    val hasActionableUpdate = state.update.phase == UpdatePhase.AVAILABLE ||
+        state.update.phase == UpdatePhase.READY_TO_INSTALL
 
-    Box(
+    Column(
         modifier = modifier
             .fillMaxSize()
             .background(colors.canvasBackground)
+            .statusBarsPadding()
+            .navigationBarsPadding()
     ) {
-        LazyColumn(
+        SettingsHeader(
+            currentTab = currentTab,
+            hasActionableUpdate = hasActionableUpdate,
+            onBack = onBack,
+            onSelectTab = { tab ->
+                scope.launch { pagerState.animateScrollToPage(tab.ordinal) }
+            }
+        )
+
+        HorizontalDivider(
+            thickness = 1.dp,
+            color = colors.subtleBorder.copy(alpha = 0.7f)
+        )
+
+        HorizontalPager(
+            state = pagerState,
             modifier = Modifier
-                .fillMaxSize()
-                .statusBarsPadding()
-                .navigationBarsPadding(),
-            contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 8.dp, bottom = 28.dp),
-            verticalArrangement = Arrangement.spacedBy(16.dp)
-        ) {
-            item(key = "settings_top_bar") {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(bottom = 4.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                .fillMaxWidth()
+                .weight(1f),
+            key = { page -> SettingsTab.entries[page].name }
+        ) { page ->
+            when (SettingsTab.entries[page]) {
+                SettingsTab.GENERAL -> GeneralSettingsTab(
+                    state = state,
+                    onEvent = onEvent
+                )
+                SettingsTab.TAGS -> TagsSettingsTab(
+                    tags = state.tags,
+                    onAddTag = { onEvent(YekunUiEvent.SetAddTagDialogVisible(true)) },
+                    onEditTag = { tag -> onEvent(YekunUiEvent.SetEditingTag(tag)) }
+                )
+                SettingsTab.DATA -> DataSettingsTab(
+                    state = state,
+                    onConnectDrive = onConnectDrive,
+                    onBackupToDrive = onBackupToDrive,
+                    onRestoreFromDrive = onRestoreFromDrive,
+                    onDisconnectDrive = onDisconnectDrive,
+                    onSaveSafBackup = onSaveSafBackup,
+                    onPickJsonImport = onPickJsonImport,
+                    onExportCsv = { onEvent(YekunUiEvent.RequestExportCsv) },
+                    onRequestReset = { resetStep = 1 }
+                )
+                SettingsTab.APP -> AppSettingsTab(
+                    state = state,
+                    onEvent = onEvent
+                )
+            }
+        }
+    }
+
+    if (resetStep == 1) {
+        AlertDialog(
+            onDismissRequest = { resetStep = 0 },
+            title = { Text("Tüm Verileri Sıfırla") },
+            text = {
+                Text(
+                    "Tüm işlemler ve özel etiketler silinecek. Bu işlemden önce " +
+                        "JSON yedeği almanız önerilir."
+                )
+            },
+            confirmButton = {
+                Button(
+                    onClick = { resetStep = 2 },
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = MaterialTheme.colorScheme.error,
+                        contentColor = MaterialTheme.colorScheme.onError
+                    )
                 ) {
-                    SettingsCircleButton(
-                        icon = Icons.AutoMirrored.Rounded.ArrowBack,
-                        contentDescription = "Ayarlardan geri dön",
-                        onClick = onBack
-                    )
-                    Text(
-                        text = "Ayarlar",
-                        style = MaterialTheme.typography.headlineMedium,
-                        color = colors.keyContent,
-                        maxLines = 1
-                    )
+                    Text("Devam Et")
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { resetStep = 0 }) {
+                    Text("Vazgeç")
                 }
             }
+        )
+    }
 
-            item(key = "settings_appearance") {
-                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    SectionHeader("Görünüm")
-                    ThemeSelector(
+    if (resetStep == 2) {
+        AlertDialog(
+            onDismissRequest = { resetStep = 0 },
+            title = { Text("Emin misiniz?") },
+            text = {
+                Text(
+                    "Bu işlem geri alınamaz. Tüm kasa kayıtları ve özel etiketler " +
+                        "kalıcı olarak silinecek."
+                )
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        resetStep = 0
+                        onEvent(YekunUiEvent.ResetAllData)
+                    },
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = MaterialTheme.colorScheme.error,
+                        contentColor = MaterialTheme.colorScheme.onError
+                    )
+                ) {
+                    Text("Evet, Kalıcı Olarak Sil")
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { resetStep = 0 }) {
+                    Text("Vazgeç")
+                }
+            }
+        )
+    }
+}
+
+@Composable
+private fun SettingsHeader(
+    currentTab: SettingsTab,
+    hasActionableUpdate: Boolean,
+    onBack: () -> Unit,
+    onSelectTab: (SettingsTab) -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val colors = YekunTheme.colors
+    val tabRowState = rememberLazyListState()
+
+    LaunchedEffect(currentTab) {
+        tabRowState.animateScrollToItem(currentTab.ordinal)
+    }
+
+    Column(
+        modifier = modifier
+            .fillMaxWidth()
+            .padding(top = 8.dp, bottom = 12.dp)
+    ) {
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 20.dp)
+        ) {
+            SettingsCircleButton(
+                icon = Icons.AutoMirrored.Rounded.ArrowBack,
+                contentDescription = "Ayarlardan geri dön",
+                onClick = onBack
+            )
+        }
+
+        Spacer(modifier = Modifier.height(6.dp))
+
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 20.dp),
+            verticalArrangement = Arrangement.spacedBy(4.dp)
+        ) {
+            Text(
+                text = "Ayarlar",
+                style = MaterialTheme.typography.headlineLarge,
+                color = colors.keyContent,
+                maxLines = 1
+            )
+            AnimatedContent(
+                targetState = currentTab.subtitle,
+                transitionSpec = {
+                    fadeIn(tween(180)) togetherWith fadeOut(tween(120))
+                },
+                label = "settings_tab_subtitle"
+            ) { subtitle ->
+                Text(
+                    text = subtitle,
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = colors.mutedText,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+        }
+
+        Spacer(modifier = Modifier.height(14.dp))
+
+        LazyRow(
+            state = tabRowState,
+            modifier = Modifier
+                .fillMaxWidth()
+                .selectableGroup(),
+            contentPadding = PaddingValues(horizontal = 20.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            itemsIndexed(
+                items = SettingsTab.entries,
+                key = { _, tab -> tab.name }
+            ) { _, tab ->
+                val selected = tab == currentTab
+                val showDot = tab == SettingsTab.APP && hasActionableUpdate
+                val chipDesc = if (showDot) "${tab.label}, güncelleme mevcut" else tab.label
+                Row(
+                    modifier = Modifier
+                        .minimumInteractiveComponentSize()
+                        .heightIn(min = 40.dp)
+                        .clip(RoundedCornerShape(50))
+                        .background(
+                            if (selected) colors.chipSelectedBg else colors.chipUnselectedBg
+                        )
+                        .then(
+                            if (!selected && colors.isOled) {
+                                Modifier.border(1.dp, colors.subtleBorder, RoundedCornerShape(50))
+                            } else {
+                                Modifier
+                            }
+                        )
+                        .semantics { contentDescription = chipDesc }
+                        .selectable(
+                            selected = selected,
+                            role = Role.Tab,
+                            onClick = { onSelectTab(tab) }
+                        )
+                        .padding(horizontal = 16.dp, vertical = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    Text(
+                        text = tab.label,
+                        style = MaterialTheme.typography.labelLarge,
+                        color = if (selected) colors.chipSelectedFg else colors.chipUnselectedFg,
+                        fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                        maxLines = 1
+                    )
+                    if (showDot) {
+                        Box(
+                            modifier = Modifier
+                                .size(7.dp)
+                                .clip(CircleShape)
+                                .background(
+                                    if (selected) {
+                                        colors.chipSelectedFg
+                                    } else {
+                                        MaterialTheme.colorScheme.primary
+                                    }
+                                )
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun GeneralSettingsTab(
+    state: YekunUiState,
+    onEvent: (YekunUiEvent) -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val colors = YekunTheme.colors
+
+    LazyColumn(
+        modifier = modifier.fillMaxSize(),
+        contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 18.dp, bottom = 32.dp),
+        verticalArrangement = Arrangement.spacedBy(22.dp)
+    ) {
+        item(key = "general_appearance", contentType = "group") {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                SettingsSectionTitle(
+                    title = "Görünüm",
+                    description = "Uygulamanın renk paletini ve OLED parlama efektini seçin"
+                )
+                SettingsGroupCard {
+                    ThemeSelectorRows(
                         selectedMode = state.settings.themeMode,
                         onSelect = { mode -> onEvent(YekunUiEvent.SetThemeMode(mode)) }
                     )
-                    SettingsSwitchCard(
+                    HorizontalDivider(thickness = 1.dp, color = colors.subtleBorder)
+                    SettingsSwitchRow(
                         title = "Parıltı Efekti",
                         description = if (colors.isDark) {
                             "OLED koyu temada bakiye etrafında ışıltılı vurgu"
@@ -145,15 +433,21 @@ fun SettingsScreen(
                     )
                 }
             }
+        }
 
-            item(key = "settings_general") {
-                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    SectionHeader("Genel")
-                    CurrencySelector(
+        item(key = "general_preferences", contentType = "group") {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                SettingsSectionTitle(
+                    title = "Tercihler",
+                    description = "Para birimi biçimi ve dokunsal geri bildirim"
+                )
+                SettingsGroupCard {
+                    CurrencySelectorSection(
                         selected = state.settings.currency,
                         onSelect = { currency -> onEvent(YekunUiEvent.SetCurrency(currency)) }
                     )
-                    SettingsSwitchCard(
+                    HorizontalDivider(thickness = 1.dp, color = colors.subtleBorder)
+                    SettingsSwitchRow(
                         title = "Haptik Geri Bildirim",
                         description = "Tuş basışlarında ve işlemlerde hafif titreşim",
                         checked = state.settings.hapticsEnabled,
@@ -163,10 +457,261 @@ fun SettingsScreen(
                     )
                 }
             }
+        }
+    }
+}
 
-            item(key = "settings_updates") {
+@Composable
+private fun TagsSettingsTab(
+    tags: List<Tag>,
+    onAddTag: () -> Unit,
+    onEditTag: (Tag) -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val colors = YekunTheme.colors
+    val customTags = remember(tags) { tags.filter { !it.isDefault } }
+    val defaultTags = remember(tags) { tags.filter { it.isDefault } }
+    val hasSplit = customTags.isNotEmpty() && defaultTags.isNotEmpty()
+
+    LazyColumn(
+        modifier = modifier.fillMaxSize(),
+        contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 18.dp, bottom = 32.dp),
+        verticalArrangement = Arrangement.spacedBy(20.dp)
+    ) {
+        item(key = "tags_header", contentType = "header") {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                Column(
+                    modifier = Modifier.weight(1f),
+                    verticalArrangement = Arrangement.spacedBy(2.dp)
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Text(
+                            text = "Etiket Yönetimi",
+                            modifier = Modifier.weight(1f, fill = false),
+                            style = MaterialTheme.typography.titleLarge,
+                            color = colors.keyContent,
+                            fontWeight = FontWeight.Bold,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        Box(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(50))
+                                .background(colors.chipUnselectedBg)
+                                .padding(horizontal = 8.dp, vertical = 2.dp)
+                        ) {
+                            Text(
+                                text = "${tags.size}",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = colors.mutedText,
+                                fontWeight = FontWeight.SemiBold
+                            )
+                        }
+                    }
+                    Text(
+                        text = "Düzenlemek için bir etikete dokunun",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = colors.mutedText
+                    )
+                }
+
+                Button(
+                    onClick = onAddTag,
+                    shape = RoundedCornerShape(50),
+                    contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.Add,
+                        contentDescription = null,
+                        modifier = Modifier.size(18.dp)
+                    )
+                    Spacer(modifier = Modifier.size(4.dp))
+                    Text(
+                        text = "Yeni Ekle",
+                        style = MaterialTheme.typography.labelLarge,
+                        fontWeight = FontWeight.SemiBold,
+                        maxLines = 1
+                    )
+                }
+            }
+        }
+
+        if (tags.isEmpty()) {
+            item(key = "tags_empty", contentType = "empty") {
+                SettingsGroupCard {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(20.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        Text(
+                            text = "Henüz etiket yok",
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.SemiBold,
+                            color = colors.keyContent
+                        )
+                        Text(
+                            text = "Harcama ve gelirlerinizi gruplamak için yeni bir etiket oluşturun.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = colors.mutedText
+                        )
+                        OutlinedButton(
+                            onClick = onAddTag,
+                            shape = RoundedCornerShape(14.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Add,
+                                contentDescription = null,
+                                modifier = Modifier.size(18.dp)
+                            )
+                            Spacer(modifier = Modifier.size(6.dp))
+                            Text("Etiket Oluştur", fontWeight = FontWeight.SemiBold)
+                        }
+                    }
+                }
+            }
+        } else if (hasSplit) {
+            item(key = "tags_custom_group", contentType = "tag_group") {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    SettingsGroupSubHeader(
+                        title = "Özel Etiketler",
+                        count = customTags.size
+                    )
+                    TagGroupCard(
+                        tags = customTags,
+                        onEditTag = onEditTag
+                    )
+                }
+            }
+            item(key = "tags_default_group", contentType = "tag_group") {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    SettingsGroupSubHeader(
+                        title = "Varsayılan Etiketler",
+                        count = defaultTags.size
+                    )
+                    TagGroupCard(
+                        tags = defaultTags,
+                        onEditTag = onEditTag
+                    )
+                }
+            }
+        } else {
+            item(key = "tags_all_group", contentType = "tag_group") {
+                TagGroupCard(
+                    tags = tags,
+                    onEditTag = onEditTag
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun DataSettingsTab(
+    state: YekunUiState,
+    onConnectDrive: () -> Unit,
+    onBackupToDrive: () -> Unit,
+    onRestoreFromDrive: () -> Unit,
+    onDisconnectDrive: () -> Unit,
+    onSaveSafBackup: () -> Unit,
+    onPickJsonImport: () -> Unit,
+    onExportCsv: () -> Unit,
+    onRequestReset: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val colors = YekunTheme.colors
+
+    LazyColumn(
+        modifier = modifier.fillMaxSize(),
+        contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 18.dp, bottom = 32.dp),
+        verticalArrangement = Arrangement.spacedBy(22.dp)
+    ) {
+        item(key = "data_cloud", contentType = "group") {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                SettingsSectionTitle(
+                    title = "Bulut Yedeği",
+                    description = "Kayıtlarınızı kendi Google Drive hesabınızda güvenle saklayın"
+                )
+                DriveBackupCard(
+                    state = state,
+                    onConnect = onConnectDrive,
+                    onBackupNow = onBackupToDrive,
+                    onRestore = onRestoreFromDrive,
+                    onDisconnect = onDisconnectDrive
+                )
+            }
+        }
+
+        item(key = "data_local", contentType = "group") {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                SettingsSectionTitle(
+                    title = "Yerel Yedek ve Aktarım",
+                    description = "Çevrimdışı JSON dosyası veya Excel uyumlu CSV oluşturun"
+                )
+                SettingsGroupCard {
+                    SafBackupSection(
+                        onSaveSafBackup = onSaveSafBackup,
+                        onPickJsonImport = onPickJsonImport
+                    )
+                    HorizontalDivider(thickness = 1.dp, color = colors.subtleBorder)
+                    DataActionRow(
+                        icon = YekunIcons.Summary,
+                        title = "CSV'ye Aktar (Excel)",
+                        description = "Tüm işlemleri tablo olarak paylaş",
+                        onClick = onExportCsv
+                    )
+                }
+            }
+        }
+
+        item(key = "data_danger", contentType = "danger") {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                SettingsSectionTitle(
+                    title = "Tehlikeli Bölge",
+                    titleColor = MaterialTheme.colorScheme.error
+                )
+                DestructiveActionCard(
+                    icon = Icons.Rounded.Delete,
+                    title = "Tüm Verileri Sıfırla",
+                    description = "İşlemleri ve özel etiketleri kalıcı olarak sil",
+                    onClick = onRequestReset
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun AppSettingsTab(
+    state: YekunUiState,
+    onEvent: (YekunUiEvent) -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val colors = YekunTheme.colors
+
+    LazyColumn(
+        modifier = modifier.fillMaxSize(),
+        contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 18.dp, bottom = 32.dp),
+        verticalArrangement = Arrangement.spacedBy(22.dp)
+    ) {
+        item(key = "app_updates", contentType = "group") {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                SettingsSectionTitle(
+                    title = "Güncellemeler",
+                    description = "GitHub Releases üzerinden sürüm denetimi ve kurulum"
+                )
                 UpdatesSettingsSection(
                     update = state.update,
+                    showHeader = false,
                     onCheckUpdates = { onEvent(YekunUiEvent.CheckForUpdates) },
                     onSetAutoCheck = { enabled ->
                         onEvent(YekunUiEvent.SetAutoUpdateCheckEnabled(enabled))
@@ -185,149 +730,149 @@ fun SettingsScreen(
                     }
                 )
             }
+        }
 
-            item(key = "settings_tags_header") {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(top = 2.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween
-                ) {
-                    SectionHeader("Etiket Yönetimi")
-                    TextButton(
-                        onClick = { onEvent(YekunUiEvent.SetAddTagDialogVisible(true)) }
+        item(key = "app_about", contentType = "group") {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                SettingsSectionTitle(title = "Hakkında")
+                SettingsGroupCard {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 16.dp, vertical = 14.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
                     ) {
-                        Icon(
-                            imageVector = Icons.Rounded.Add,
-                            contentDescription = null,
-                            modifier = Modifier.size(18.dp)
-                        )
-                        Spacer(modifier = Modifier.size(4.dp))
+                        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                            Text(
+                                text = "Yekün",
+                                style = MaterialTheme.typography.titleMedium,
+                                fontWeight = FontWeight.Bold,
+                                color = colors.keyContent
+                            )
+                            Text(
+                                text = "Kişisel kasa ve bütçe takipçisi",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = colors.mutedText
+                            )
+                        }
+                        Box(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(50))
+                                .background(colors.chipUnselectedBg)
+                                .padding(horizontal = 10.dp, vertical = 4.dp)
+                        ) {
+                            Text(
+                                text = "v${BuildConfig.VERSION_NAME}",
+                                style = MaterialTheme.typography.labelMedium,
+                                color = colors.chipUnselectedFg,
+                                fontWeight = FontWeight.SemiBold
+                            )
+                        }
+                    }
+                    HorizontalDivider(thickness = 1.dp, color = colors.subtleBorder)
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 16.dp, vertical = 14.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
                         Text(
-                            text = "Yeni Ekle",
-                            fontWeight = FontWeight.SemiBold
+                            text = "Gizlilik ve İnternet Kullanımı",
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.SemiBold,
+                            color = colors.keyContent
+                        )
+                        Text(
+                            text = "İnternet yalnızca güncelleme denetimi, döviz çevirici " +
+                                "kurları ve isteğe bağlı Google Drive yedeği için kullanılır.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = colors.mutedText
                         )
                     }
                 }
-            }
-
-            items(
-                items = state.tags,
-                key = { tag -> "settings_tag_${tag.id}" }
-            ) { tag ->
-                TagManagementRow(
-                    tag = tag,
-                    onClick = { onEvent(YekunUiEvent.SetEditingTag(tag)) }
-                )
-            }
-
-            item(key = "settings_data") {
-                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    SectionHeader("Yedekleme ve Geri Yükleme")
-                    DriveBackupCard(
-                        state = state,
-                        onConnect = onConnectDrive,
-                        onBackupNow = onBackupToDrive,
-                        onRestore = onRestoreFromDrive,
-                        onDisconnect = onDisconnectDrive
-                    )
-                    SafBackupCard(
-                        onSaveSafBackup = onSaveSafBackup,
-                        onPickJsonImport = onPickJsonImport
-                    )
-                    DataActionCard(
-                        icon = YekunIcons.Summary,
-                        title = "CSV'ye Aktar (Excel)",
-                        description = "Tüm işlemleri tablo olarak paylaş",
-                        onClick = { onEvent(YekunUiEvent.RequestExportCsv) }
-                    )
-                    DataActionCard(
-                        icon = Icons.Rounded.Delete,
-                        title = "Tüm Verileri Sıfırla",
-                        description = "İşlemleri ve özel etiketleri kalıcı olarak sil",
-                        onClick = { resetStep = 1 },
-                        destructive = true
-                    )
-                }
-            }
-
-            item(key = "settings_footer") {
-                Text(
-                    text = "Yekün · v${BuildConfig.VERSION_NAME} · İnternet yalnızca " +
-                        "güncelleme denetimi, döviz çevirici kurları ve isteğe bağlı " +
-                        "Drive yedeği için kullanılır",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = colors.mutedText,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(top = 8.dp, bottom = 4.dp),
-                    textAlign = TextAlign.Center
-                )
             }
         }
+    }
+}
 
-        if (resetStep == 1) {
-            AlertDialog(
-                onDismissRequest = { resetStep = 0 },
-                title = { Text("Tüm Verileri Sıfırla") },
-                text = {
-                    Text(
-                        "Tüm işlemler ve özel etiketler silinecek. Bu işlemden önce " +
-                            "JSON yedeği almanız önerilir."
-                    )
-                },
-                confirmButton = {
-                    Button(
-                        onClick = { resetStep = 2 },
-                        colors = ButtonDefaults.buttonColors(
-                            containerColor = MaterialTheme.colorScheme.error,
-                            contentColor = MaterialTheme.colorScheme.onError
-                        )
-                    ) {
-                        Text("Devam Et")
-                    }
-                },
-                dismissButton = {
-                    TextButton(onClick = { resetStep = 0 }) {
-                        Text("Vazgeç")
-                    }
-                }
-            )
-        }
-
-        if (resetStep == 2) {
-            AlertDialog(
-                onDismissRequest = { resetStep = 0 },
-                title = { Text("Emin misiniz?") },
-                text = {
-                    Text(
-                        "Bu işlem geri alınamaz. Tüm kasa kayıtları ve özel etiketler " +
-                            "kalıcı olarak silinecek."
-                    )
-                },
-                confirmButton = {
-                    Button(
-                        onClick = {
-                            resetStep = 0
-                            onEvent(YekunUiEvent.ResetAllData)
-                        },
-                        colors = ButtonDefaults.buttonColors(
-                            containerColor = MaterialTheme.colorScheme.error,
-                            contentColor = MaterialTheme.colorScheme.onError
-                        )
-                    ) {
-                        Text("Evet, Kalıcı Olarak Sil")
-                    }
-                },
-                dismissButton = {
-                    TextButton(onClick = { resetStep = 0 }) {
-                        Text("Vazgeç")
-                    }
-                }
+@Composable
+private fun SettingsSectionTitle(
+    title: String,
+    modifier: Modifier = Modifier,
+    description: String? = null,
+    titleColor: Color = YekunTheme.colors.keyContent
+) {
+    Column(
+        modifier = modifier
+            .fillMaxWidth()
+            .padding(horizontal = 2.dp),
+        verticalArrangement = Arrangement.spacedBy(2.dp)
+    ) {
+        Text(
+            text = title,
+            style = MaterialTheme.typography.titleLarge,
+            color = titleColor,
+            fontWeight = FontWeight.Bold,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
+        )
+        if (description != null) {
+            Text(
+                text = description,
+                style = MaterialTheme.typography.bodyMedium,
+                color = YekunTheme.colors.mutedText,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis
             )
         }
     }
+}
+
+@Composable
+private fun SettingsGroupSubHeader(
+    title: String,
+    count: Int,
+    modifier: Modifier = Modifier
+) {
+    val colors = YekunTheme.colors
+    Row(
+        modifier = modifier
+            .fillMaxWidth()
+            .padding(horizontal = 2.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
+        Text(
+            text = title,
+            style = MaterialTheme.typography.titleMedium,
+            color = colors.keyContent,
+            fontWeight = FontWeight.Bold,
+            maxLines = 1
+        )
+        Text(
+            text = "$count",
+            style = MaterialTheme.typography.labelSmall,
+            color = colors.mutedText,
+            fontWeight = FontWeight.SemiBold
+        )
+    }
+}
+
+@Composable
+private fun SettingsGroupCard(
+    modifier: Modifier = Modifier,
+    content: @Composable ColumnScope.() -> Unit
+) {
+    val colors = YekunTheme.colors
+    Column(
+        modifier = modifier
+            .fillMaxWidth()
+            .clip(SettingsCardShape)
+            .background(colors.elevatedCard)
+            .border(1.dp, colors.subtleBorder, SettingsCardShape),
+        content = content
+    )
 }
 
 @Composable
@@ -340,160 +885,178 @@ private fun DriveBackupCard(
     modifier: Modifier = Modifier
 ) {
     val colors = YekunTheme.colors
-    val shape = RoundedCornerShape(18.dp)
     val drive = state.driveBackupState
 
-    Column(
-        modifier = modifier
-            .fillMaxWidth()
-            .clip(shape)
-            .background(colors.elevatedCard)
-            .border(1.dp, colors.subtleBorder, shape)
-            .padding(14.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp)
-    ) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.Top,
-            horizontalArrangement = Arrangement.spacedBy(10.dp)
+    SettingsGroupCard(modifier = modifier) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
-            Column(
-                modifier = Modifier.weight(1f),
-                verticalArrangement = Arrangement.spacedBy(2.dp)
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.Top,
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
             ) {
-                Text(
-                    text = "Google Drive Yedeği",
-                    style = MaterialTheme.typography.titleSmall,
-                    fontWeight = FontWeight.SemiBold,
-                    color = colors.keyContent,
-                    maxLines = 1
-                )
-                Text(
-                    text = "Yedekler yalnızca kendi Google Drive hesabınızın " +
-                        "gizli uygulama alanında saklanır",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = colors.mutedText,
-                    maxLines = 3,
-                    overflow = TextOverflow.Ellipsis
-                )
-            }
-            if (drive.driveConnected) {
+                Column(
+                    modifier = Modifier.weight(1f),
+                    verticalArrangement = Arrangement.spacedBy(2.dp)
+                ) {
+                    Text(
+                        text = "Google Drive Yedeği",
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.SemiBold,
+                        color = colors.keyContent,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    Text(
+                        text = "Yedekler yalnızca kendi Google Drive hesabınızın " +
+                            "gizli uygulama alanında saklanır",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = colors.mutedText,
+                        maxLines = 3,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
                 Box(
                     modifier = Modifier
                         .clip(RoundedCornerShape(50))
-                        .background(colors.chipSelectedBg)
+                        .background(
+                            if (drive.driveConnected) {
+                                colors.chipSelectedBg
+                            } else {
+                                colors.chipUnselectedBg
+                            }
+                        )
                         .padding(horizontal = 10.dp, vertical = 4.dp)
                 ) {
                     Text(
-                        text = "Bağlı",
+                        text = if (drive.driveConnected) "Bağlı" else "Bağlı değil",
                         style = MaterialTheme.typography.labelSmall,
-                        color = colors.chipSelectedFg,
+                        color = if (drive.driveConnected) {
+                            colors.chipSelectedFg
+                        } else {
+                            colors.mutedText
+                        },
+                        fontWeight = FontWeight.SemiBold,
+                        maxLines = 1
+                    )
+                }
+            }
+
+            if (!drive.driveConnected) {
+                Button(
+                    onClick = onConnect,
+                    enabled = !state.isDriveBusy,
+                    shape = RoundedCornerShape(14.dp),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    if (state.isDriveBusy) {
+                        CircularProgressIndicator(
+                            modifier = Modifier.size(18.dp),
+                            strokeWidth = 2.dp,
+                            color = MaterialTheme.colorScheme.onPrimary
+                        )
+                        Spacer(modifier = Modifier.size(8.dp))
+                    }
+                    Text(
+                        text = "Google Drive'a Bağlan",
                         fontWeight = FontWeight.SemiBold
                     )
+                }
+            } else {
+                if (drive.driveLastBackupEpochMillis > 0L) {
+                    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        Text(
+                            text = "Son Yedek",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = colors.mutedText
+                        )
+                        Text(
+                            text = formatDriveTimestamp(drive.driveLastBackupEpochMillis),
+                            style = MaterialTheme.typography.titleSmall,
+                            color = colors.keyContent,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                        Text(
+                            text = formatFileSize(drive.driveLastBackupSizeBytes),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = colors.mutedText
+                        )
+                    }
+                } else {
+                    Text(
+                        text = "Henüz yedek alınmadı",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = colors.mutedText
+                    )
+                }
+
+                if (state.isDriveBusy) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        CircularProgressIndicator(
+                            modifier = Modifier.size(18.dp),
+                            strokeWidth = 2.dp,
+                            color = MaterialTheme.colorScheme.primary
+                        )
+                        Text(
+                            text = state.driveBusyMessage ?: "Google Drive işlemi sürüyor...",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = colors.mutedText
+                        )
+                    }
+                }
+
+                Column(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Button(
+                        onClick = onBackupNow,
+                        enabled = !state.isDriveBusy,
+                        shape = RoundedCornerShape(14.dp),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Text(
+                            text = "Şimdi Drive'a Yedekle",
+                            fontWeight = FontWeight.SemiBold
+                        )
+                    }
+                    OutlinedButton(
+                        onClick = onRestore,
+                        enabled = !state.isDriveBusy,
+                        shape = RoundedCornerShape(14.dp),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Text(
+                            text = "Drive'dan Geri Yükle",
+                            fontWeight = FontWeight.SemiBold
+                        )
+                    }
                 }
             }
         }
 
-        if (!drive.driveConnected) {
-            Button(
-                onClick = onConnect,
-                enabled = !state.isDriveBusy,
-                shape = RoundedCornerShape(14.dp),
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                if (state.isDriveBusy) {
-                    CircularProgressIndicator(
-                        modifier = Modifier.size(18.dp),
-                        strokeWidth = 2.dp,
-                        color = MaterialTheme.colorScheme.onPrimary
-                    )
-                    Spacer(modifier = Modifier.size(8.dp))
-                }
-                Text(
-                    text = "Google Drive'a Bağlan",
-                    fontWeight = FontWeight.SemiBold
-                )
-            }
-        } else {
-            if (drive.driveLastBackupEpochMillis > 0L) {
-                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                    Text(
-                        text = "Son Yedek",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = colors.mutedText
-                    )
-                    Text(
-                        text = formatDriveTimestamp(drive.driveLastBackupEpochMillis),
-                        style = MaterialTheme.typography.titleSmall,
-                        color = colors.keyContent,
-                        fontWeight = FontWeight.SemiBold
-                    )
-                    Text(
-                        text = formatFileSize(drive.driveLastBackupSizeBytes),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = colors.mutedText
-                    )
-                }
-            } else {
-                Text(
-                    text = "Henüz yedek alınmadı",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = colors.mutedText
-                )
-            }
-
-            if (state.isDriveBusy) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(10.dp)
-                ) {
-                    CircularProgressIndicator(
-                        modifier = Modifier.size(18.dp),
-                        strokeWidth = 2.dp,
-                        color = MaterialTheme.colorScheme.primary
-                    )
-                    Text(
-                        text = state.driveBusyMessage ?: "Google Drive işlemi sürüyor...",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = colors.mutedText
-                    )
-                }
-            }
-
-            Button(
-                onClick = onBackupNow,
-                enabled = !state.isDriveBusy,
-                shape = RoundedCornerShape(14.dp),
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                Text(
-                    text = "Şimdi Drive'a Yedekle",
-                    fontWeight = FontWeight.SemiBold
-                )
-            }
-            OutlinedButton(
-                onClick = onRestore,
-                enabled = !state.isDriveBusy,
-                shape = RoundedCornerShape(14.dp),
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                Text(
-                    text = "Drive'dan Geri Yükle",
-                    fontWeight = FontWeight.SemiBold
-                )
-            }
-            OutlinedButton(
-                onClick = onDisconnect,
-                enabled = !state.isDriveBusy,
-                shape = RoundedCornerShape(14.dp),
-                modifier = Modifier.fillMaxWidth(),
-                colors = ButtonDefaults.outlinedButtonColors(
-                    contentColor = MaterialTheme.colorScheme.error
-                ),
-                border = BorderStroke(1.dp, MaterialTheme.colorScheme.error.copy(alpha = 0.5f))
+        if (drive.driveConnected) {
+            HorizontalDivider(thickness = 1.dp, color = colors.subtleBorder)
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clickable(enabled = !state.isDriveBusy, role = Role.Button, onClick = onDisconnect)
+                    .padding(horizontal = 16.dp, vertical = 14.dp),
+                contentAlignment = Alignment.Center
             ) {
                 Text(
                     text = "Bağlantıyı Kes",
+                    style = MaterialTheme.typography.labelLarge,
+                    color = MaterialTheme.colorScheme.error.copy(
+                        alpha = if (state.isDriveBusy) 0.5f else 1f
+                    ),
                     fontWeight = FontWeight.SemiBold
                 )
             }
@@ -502,109 +1065,260 @@ private fun DriveBackupCard(
 }
 
 @Composable
-private fun SafBackupCard(
+private fun SafBackupSection(
     onSaveSafBackup: () -> Unit,
     onPickJsonImport: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     val colors = YekunTheme.colors
-    val shape = RoundedCornerShape(18.dp)
 
     Column(
         modifier = modifier
             .fillMaxWidth()
-            .clip(shape)
-            .background(colors.elevatedCard)
-            .border(1.dp, colors.subtleBorder, shape)
-            .padding(14.dp),
+            .padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
-        Text(
-            text = "Dosya Yedeği (Çevrimdışı / SAF)",
-            style = MaterialTheme.typography.titleSmall,
-            fontWeight = FontWeight.SemiBold,
-            color = colors.keyContent,
-            maxLines = 1
-        )
-        Text(
-            text = "Yedeği cihazınıza JSON dosyası olarak kaydedin veya " +
-                "bir dosyadan geri yükleyin.",
-            style = MaterialTheme.typography.bodySmall,
-            color = colors.mutedText,
-            maxLines = 2,
-            overflow = TextOverflow.Ellipsis
-        )
-        Button(
-            onClick = onSaveSafBackup,
-            shape = RoundedCornerShape(14.dp),
-            modifier = Modifier.fillMaxWidth()
-        ) {
-            Icon(
-                imageVector = YekunIcons.Upload,
-                contentDescription = null,
-                modifier = Modifier.size(18.dp)
-            )
-            Spacer(modifier = Modifier.size(8.dp))
+        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
             Text(
-                text = "Yedeği Dosyaya Kaydet (JSON)",
-                fontWeight = FontWeight.SemiBold
+                text = "Dosya Yedeği (JSON)",
+                style = MaterialTheme.typography.titleMedium,
+                fontWeight = FontWeight.SemiBold,
+                color = colors.keyContent,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+            Text(
+                text = "Yedeği cihazınıza JSON dosyası olarak kaydedin veya " +
+                    "bir dosyadan geri yükleyin.",
+                style = MaterialTheme.typography.bodySmall,
+                color = colors.mutedText,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis
             )
         }
-        OutlinedButton(
-            onClick = onPickJsonImport,
-            shape = RoundedCornerShape(14.dp),
-            modifier = Modifier.fillMaxWidth()
+        Column(
+            modifier = Modifier.fillMaxWidth(),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            Button(
+                onClick = onSaveSafBackup,
+                shape = RoundedCornerShape(14.dp),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Icon(
+                    imageVector = YekunIcons.Upload,
+                    contentDescription = null,
+                    modifier = Modifier.size(18.dp)
+                )
+                Spacer(modifier = Modifier.size(8.dp))
+                Text(
+                    text = "Yedeği Dosyaya Kaydet (JSON)",
+                    fontWeight = FontWeight.SemiBold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+            OutlinedButton(
+                onClick = onPickJsonImport,
+                shape = RoundedCornerShape(14.dp),
+                modifier = Modifier.fillMaxWidth(),
+                border = BorderStroke(1.dp, colors.subtleBorder)
+            ) {
+                Icon(
+                    imageVector = YekunIcons.Download,
+                    contentDescription = null,
+                    modifier = Modifier.size(18.dp)
+                )
+                Spacer(modifier = Modifier.size(8.dp))
+                Text(
+                    text = "Dosyadan Geri Yükle (JSON)",
+                    fontWeight = FontWeight.SemiBold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun DataActionRow(
+    icon: ImageVector,
+    title: String,
+    description: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val colors = YekunTheme.colors
+
+    Row(
+        modifier = modifier
+            .fillMaxWidth()
+            .clickable(role = Role.Button, onClick = onClick)
+            .padding(horizontal = 16.dp, vertical = 14.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp)
+    ) {
+        Box(
+            modifier = Modifier
+                .size(40.dp)
+                .clip(RoundedCornerShape(12.dp))
+                .background(colors.chipUnselectedBg),
+            contentAlignment = Alignment.Center
         ) {
             Icon(
-                imageVector = YekunIcons.Download,
+                imageVector = icon,
                 contentDescription = null,
-                modifier = Modifier.size(18.dp)
+                tint = MaterialTheme.colorScheme.primary,
+                modifier = Modifier.size(20.dp)
             )
-            Spacer(modifier = Modifier.size(8.dp))
+        }
+        Column(
+            modifier = Modifier.weight(1f),
+            verticalArrangement = Arrangement.spacedBy(2.dp)
+        ) {
             Text(
-                text = "Dosyadan Geri Yükle (JSON)",
-                fontWeight = FontWeight.SemiBold
+                text = title,
+                style = MaterialTheme.typography.titleSmall,
+                fontWeight = FontWeight.SemiBold,
+                color = colors.keyContent,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+            Text(
+                text = description,
+                style = MaterialTheme.typography.bodySmall,
+                color = colors.mutedText,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis
             )
         }
     }
 }
 
-private fun formatDriveTimestamp(epochMillis: Long): String {
-    if (epochMillis <= 0L) return "Henüz yedek alınmadı"
-    return Instant.ofEpochMilli(epochMillis)
-        .atZone(ZoneId.systemDefault())
-        .format(
-            DateTimeFormatter.ofPattern(
-                "d MMMM yyyy, HH:mm",
-                Locale.forLanguageTag("tr-TR")
-            )
-        )
-}
+@Composable
+private fun DestructiveActionCard(
+    icon: ImageVector,
+    title: String,
+    description: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val colors = YekunTheme.colors
+    val errorColor = MaterialTheme.colorScheme.error
 
-private fun formatFileSize(bytes: Long): String {
-    if (bytes <= 0L) return "0 B"
-    if (bytes < 1024L) return "$bytes B"
-    val locale = Locale.forLanguageTag("tr-TR")
-    val kb = bytes / 1024.0
-    if (kb < 1024.0) return String.format(locale, "%.1f KB", kb)
-    val mb = kb / 1024.0
-    if (mb < 1024.0) return String.format(locale, "%.1f MB", mb)
-    return String.format(locale, "%.1f GB", mb / 1024.0)
+    Row(
+        modifier = modifier
+            .fillMaxWidth()
+            .clip(SettingsCardShape)
+            .background(colors.elevatedCard)
+            .border(1.dp, errorColor.copy(alpha = 0.35f), SettingsCardShape)
+            .clickable(role = Role.Button, onClick = onClick)
+            .padding(horizontal = 16.dp, vertical = 14.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp)
+    ) {
+        Box(
+            modifier = Modifier
+                .size(40.dp)
+                .clip(RoundedCornerShape(12.dp))
+                .background(errorColor.copy(alpha = 0.14f)),
+            contentAlignment = Alignment.Center
+        ) {
+            Icon(
+                imageVector = icon,
+                contentDescription = null,
+                tint = errorColor,
+                modifier = Modifier.size(20.dp)
+            )
+        }
+        Column(
+            modifier = Modifier.weight(1f),
+            verticalArrangement = Arrangement.spacedBy(2.dp)
+        ) {
+            Text(
+                text = title,
+                style = MaterialTheme.typography.titleSmall,
+                fontWeight = FontWeight.SemiBold,
+                color = errorColor,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+            Text(
+                text = description,
+                style = MaterialTheme.typography.bodySmall,
+                color = colors.mutedText,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
+    }
 }
 
 @Composable
-private fun SectionHeader(
-    title: String,
+private fun TagGroupCard(
+    tags: List<Tag>,
+    onEditTag: (Tag) -> Unit,
     modifier: Modifier = Modifier
 ) {
-    Text(
-        text = title,
-        modifier = modifier.padding(top = 4.dp),
-        style = MaterialTheme.typography.titleMedium,
-        color = YekunTheme.colors.keyContent,
-        fontWeight = FontWeight.Bold,
-        maxLines = 1
-    )
+    val colors = YekunTheme.colors
+
+    SettingsGroupCard(modifier = modifier) {
+        tags.forEachIndexed { index, tag ->
+            TagManagementRow(
+                tag = tag,
+                onClick = { onEditTag(tag) }
+            )
+            if (index < tags.lastIndex) {
+                HorizontalDivider(
+                    modifier = Modifier.padding(start = 44.dp),
+                    thickness = 1.dp,
+                    color = colors.subtleBorder
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun TagManagementRow(
+    tag: Tag,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val colors = YekunTheme.colors
+
+    Row(
+        modifier = modifier
+            .fillMaxWidth()
+            .heightIn(min = 52.dp)
+            .clickable(role = Role.Button, onClick = onClick)
+            .padding(horizontal = 16.dp, vertical = 12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(14.dp)
+    ) {
+        Box(
+            modifier = Modifier
+                .size(14.dp)
+                .clip(CircleShape)
+                .background(Color(tag.colorHex))
+        )
+        Text(
+            text = tag.name,
+            modifier = Modifier.weight(1f),
+            style = MaterialTheme.typography.titleSmall,
+            fontWeight = FontWeight.Medium,
+            color = colors.keyContent,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
+        )
+        Icon(
+            imageVector = Icons.Rounded.Edit,
+            contentDescription = "${tag.name} etiketini düzenle",
+            tint = colors.mutedText,
+            modifier = Modifier.size(18.dp)
+        )
+    }
 }
 
 @Composable
@@ -641,41 +1355,34 @@ private fun SettingsCircleButton(
 }
 
 @Composable
-private fun ThemeSelector(
+private fun ThemeSelectorRows(
     selectedMode: AppThemeMode,
     onSelect: (AppThemeMode) -> Unit,
     modifier: Modifier = Modifier
 ) {
     val colors = YekunTheme.colors
-    val shape = RoundedCornerShape(18.dp)
 
     Column(
         modifier = modifier
             .fillMaxWidth()
-            .selectableGroup(),
-        verticalArrangement = Arrangement.spacedBy(8.dp)
+            .selectableGroup()
     ) {
-        AppThemeMode.entries.forEach { mode ->
+        AppThemeMode.entries.forEachIndexed { index, mode ->
             val selected = selectedMode == mode
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .clip(shape)
-                    .background(colors.elevatedCard)
-                    .border(
-                        width = if (selected) 2.dp else 1.dp,
-                        color = if (selected) MaterialTheme.colorScheme.primary else colors.subtleBorder,
-                        shape = shape
-                    )
+                    .heightIn(min = 64.dp)
                     .selectable(
                         selected = selected,
                         role = Role.RadioButton,
                         onClick = { onSelect(mode) }
                     )
-                    .padding(horizontal = 14.dp, vertical = 12.dp),
+                    .padding(horizontal = 16.dp, vertical = 12.dp),
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(12.dp)
+                horizontalArrangement = Arrangement.spacedBy(14.dp)
             ) {
+                ThemeSwatch(mode = mode)
                 Column(
                     modifier = Modifier.weight(1f),
                     verticalArrangement = Arrangement.spacedBy(2.dp)
@@ -683,7 +1390,7 @@ private fun ThemeSelector(
                     Text(
                         text = mode.label,
                         style = MaterialTheme.typography.titleSmall,
-                        fontWeight = FontWeight.SemiBold,
+                        fontWeight = if (selected) FontWeight.Bold else FontWeight.SemiBold,
                         color = colors.keyContent,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
@@ -719,12 +1426,50 @@ private fun ThemeSelector(
                     }
                 }
             }
+            if (index < AppThemeMode.entries.lastIndex) {
+                HorizontalDivider(
+                    modifier = Modifier.padding(start = 62.dp),
+                    thickness = 1.dp,
+                    color = colors.subtleBorder
+                )
+            }
         }
     }
 }
 
 @Composable
-private fun SettingsSwitchCard(
+private fun ThemeSwatch(
+    mode: AppThemeMode,
+    modifier: Modifier = Modifier
+) {
+    val colors = YekunTheme.colors
+    val scheme = MaterialTheme.colorScheme
+    val (bgColor, accentColor) = when (mode) {
+        AppThemeMode.BUCKWHEAT_LIGHT -> Color(0xFFF6F7EE) to Color(0xFF3E6B4C)
+        AppThemeMode.OLED_DARK -> Color(0xFF000000) to Color(0xFF18E299)
+        AppThemeMode.SYSTEM_DYNAMIC -> scheme.surfaceContainerHigh to scheme.primary
+    }
+
+    Canvas(
+        modifier = modifier
+            .size(32.dp)
+            .clip(CircleShape)
+            .border(1.dp, colors.subtleBorder, CircleShape)
+    ) {
+        drawRect(color = bgColor)
+        drawArc(
+            color = accentColor,
+            startAngle = -45f,
+            sweepAngle = 180f,
+            useCenter = true,
+            topLeft = Offset.Zero,
+            size = Size(size.width, size.height)
+        )
+    }
+}
+
+@Composable
+private fun SettingsSwitchRow(
     title: String,
     description: String,
     checked: Boolean,
@@ -733,22 +1478,18 @@ private fun SettingsSwitchCard(
     enabled: Boolean = true
 ) {
     val colors = YekunTheme.colors
-    val shape = RoundedCornerShape(18.dp)
 
     Row(
         modifier = modifier
             .fillMaxWidth()
             .alpha(if (enabled) 1f else 0.5f)
-            .clip(shape)
-            .background(colors.elevatedCard)
-            .border(1.dp, colors.subtleBorder, shape)
             .toggleable(
                 value = checked,
                 enabled = enabled,
                 role = Role.Switch,
                 onValueChange = onCheckedChange
             )
-            .padding(horizontal = 14.dp, vertical = 10.dp),
+            .padding(horizontal = 16.dp, vertical = 14.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(12.dp)
     ) {
@@ -761,7 +1502,8 @@ private fun SettingsSwitchCard(
                 style = MaterialTheme.typography.titleSmall,
                 fontWeight = FontWeight.SemiBold,
                 color = colors.keyContent,
-                maxLines = 1
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
             )
             Text(
                 text = description,
@@ -785,30 +1527,41 @@ private fun SettingsSwitchCard(
 }
 
 @Composable
-private fun CurrencySelector(
+private fun CurrencySelectorSection(
     selected: CurrencyOption,
     onSelect: (CurrencyOption) -> Unit,
     modifier: Modifier = Modifier
 ) {
     val colors = YekunTheme.colors
-    val shape = RoundedCornerShape(18.dp)
 
     Column(
         modifier = modifier
             .fillMaxWidth()
-            .clip(shape)
-            .background(colors.elevatedCard)
-            .border(1.dp, colors.subtleBorder, shape)
-            .padding(14.dp),
+            .padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
-        Text(
-            text = "Para Birimi",
-            style = MaterialTheme.typography.titleSmall,
-            fontWeight = FontWeight.SemiBold,
-            color = colors.keyContent,
-            maxLines = 1
-        )
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            Text(
+                text = "Para Birimi",
+                style = MaterialTheme.typography.titleSmall,
+                fontWeight = FontWeight.SemiBold,
+                color = colors.keyContent,
+                maxLines = 1
+            )
+            Text(
+                text = selected.label,
+                modifier = Modifier.weight(1f),
+                style = MaterialTheme.typography.bodySmall,
+                color = colors.mutedText,
+                textAlign = TextAlign.End,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
         Row(
             modifier = Modifier
                 .fillMaxWidth()
@@ -820,8 +1573,8 @@ private fun CurrencySelector(
                 Box(
                     modifier = Modifier
                         .weight(1f)
-                        .height(42.dp)
                         .minimumInteractiveComponentSize()
+                        .heightIn(min = 42.dp)
                         .clip(RoundedCornerShape(50))
                         .background(
                             if (isSelected) colors.chipSelectedBg else colors.chipUnselectedBg
@@ -850,128 +1603,28 @@ private fun CurrencySelector(
                 }
             }
         }
-        Text(
-            text = selected.label,
-            style = MaterialTheme.typography.bodySmall,
-            color = colors.mutedText,
-            maxLines = 1
-        )
     }
 }
 
-@Composable
-private fun TagManagementRow(
-    tag: Tag,
-    onClick: () -> Unit,
-    modifier: Modifier = Modifier
-) {
-    val colors = YekunTheme.colors
-    val shape = RoundedCornerShape(14.dp)
-
-    Row(
-        modifier = modifier
-            .fillMaxWidth()
-            .clip(shape)
-            .background(colors.elevatedCard)
-            .border(1.dp, colors.subtleBorder, shape)
-            .clickable(role = Role.Button, onClick = onClick)
-            .padding(horizontal = 14.dp, vertical = 12.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(12.dp)
-    ) {
-        Box(
-            modifier = Modifier
-                .size(12.dp)
-                .clip(CircleShape)
-                .background(Color(tag.colorHex))
+private fun formatDriveTimestamp(epochMillis: Long): String {
+    if (epochMillis <= 0L) return "Henüz yedek alınmadı"
+    return Instant.ofEpochMilli(epochMillis)
+        .atZone(ZoneId.systemDefault())
+        .format(
+            DateTimeFormatter.ofPattern(
+                "d MMMM yyyy, HH:mm",
+                Locale.forLanguageTag("tr-TR")
+            )
         )
-        Text(
-            text = tag.name,
-            modifier = Modifier.weight(1f),
-            style = MaterialTheme.typography.titleSmall,
-            fontWeight = FontWeight.Medium,
-            color = colors.keyContent,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis
-        )
-        Icon(
-            imageVector = Icons.Rounded.Edit,
-            contentDescription = "${tag.name} etiketini düzenle",
-            tint = colors.mutedText,
-            modifier = Modifier.size(18.dp)
-        )
-    }
 }
 
-@Composable
-private fun DataActionCard(
-    icon: ImageVector,
-    title: String,
-    description: String,
-    onClick: () -> Unit,
-    modifier: Modifier = Modifier,
-    destructive: Boolean = false
-) {
-    val colors = YekunTheme.colors
-    val shape = RoundedCornerShape(18.dp)
-    val errorColor = MaterialTheme.colorScheme.error
-    val iconTint = if (destructive) errorColor else MaterialTheme.colorScheme.primary
-    val titleColor = if (destructive) errorColor else colors.keyContent
-
-    Row(
-        modifier = modifier
-            .fillMaxWidth()
-            .clip(shape)
-            .background(colors.elevatedCard)
-            .border(
-                width = 1.dp,
-                color = if (destructive) errorColor.copy(alpha = 0.35f) else colors.subtleBorder,
-                shape = shape
-            )
-            .clickable(role = Role.Button, onClick = onClick)
-            .padding(horizontal = 14.dp, vertical = 12.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(12.dp)
-    ) {
-        Box(
-            modifier = Modifier
-                .size(38.dp)
-                .clip(RoundedCornerShape(12.dp))
-                .background(
-                    if (destructive) {
-                        errorColor.copy(alpha = 0.14f)
-                    } else {
-                        colors.chipUnselectedBg
-                    }
-                ),
-            contentAlignment = Alignment.Center
-        ) {
-            Icon(
-                imageVector = icon,
-                contentDescription = null,
-                tint = iconTint,
-                modifier = Modifier.size(20.dp)
-            )
-        }
-        Column(
-            modifier = Modifier.weight(1f),
-            verticalArrangement = Arrangement.spacedBy(2.dp)
-        ) {
-            Text(
-                text = title,
-                style = MaterialTheme.typography.titleSmall,
-                fontWeight = FontWeight.SemiBold,
-                color = titleColor,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
-            Text(
-                text = description,
-                style = MaterialTheme.typography.bodySmall,
-                color = colors.mutedText,
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis
-            )
-        }
-    }
+private fun formatFileSize(bytes: Long): String {
+    if (bytes <= 0L) return "0 B"
+    if (bytes < 1024L) return "$bytes B"
+    val locale = Locale.forLanguageTag("tr-TR")
+    val kb = bytes / 1024.0
+    if (kb < 1024.0) return String.format(locale, "%.1f KB", kb)
+    val mb = kb / 1024.0
+    if (mb < 1024.0) return String.format(locale, "%.1f MB", mb)
+    return String.format(locale, "%.1f GB", mb / 1024.0)
 }
