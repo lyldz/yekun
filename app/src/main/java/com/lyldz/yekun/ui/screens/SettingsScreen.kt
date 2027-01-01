@@ -12,6 +12,7 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.PaddingValues
@@ -26,16 +27,19 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.Add
@@ -67,16 +71,21 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.lyldz.yekun.BuildConfig
 import com.lyldz.yekun.domain.AppThemeMode
@@ -142,59 +151,74 @@ fun SettingsScreen(
     val hasActionableUpdate = state.update.phase == UpdatePhase.AVAILABLE ||
         state.update.phase == UpdatePhase.READY_TO_INSTALL
 
-    Column(
+    val fontScale = LocalDensity.current.fontScale
+
+    BoxWithConstraints(
         modifier = modifier
             .fillMaxSize()
             .background(colors.canvasBackground)
             .statusBarsPadding()
             .navigationBarsPadding()
     ) {
-        SettingsHeader(
-            currentTab = currentTab,
-            hasActionableUpdate = hasActionableUpdate,
-            onBack = onBack,
-            onSelectTab = { tab ->
-                scope.launch { pagerState.animateScrollToPage(tab.ordinal) }
-            }
-        )
+        val compactHeader = maxHeight < 520.dp || fontScale >= 1.5f
+        val maxHeaderHeight = if (maxHeight > 240.dp) {
+            maxOf(maxHeight * 0.45f, 108.dp)
+        } else {
+            maxHeight * 0.5f
+        }
 
-        HorizontalDivider(
-            thickness = 1.dp,
-            color = colors.subtleBorder.copy(alpha = 0.7f)
-        )
+        Column(modifier = Modifier.fillMaxSize()) {
+            SettingsHeader(
+                currentTab = currentTab,
+                hasActionableUpdate = hasActionableUpdate,
+                compact = compactHeader,
+                onBack = onBack,
+                onSelectTab = { tab ->
+                    scope.launch { pagerState.animateScrollToPage(tab.ordinal) }
+                },
+                modifier = Modifier
+                    .heightIn(max = maxHeaderHeight)
+                    .verticalScroll(rememberScrollState())
+            )
 
-        HorizontalPager(
-            state = pagerState,
-            modifier = Modifier
-                .fillMaxWidth()
-                .weight(1f),
-            key = { page -> SettingsTab.entries[page].name }
-        ) { page ->
-            when (SettingsTab.entries[page]) {
-                SettingsTab.GENERAL -> GeneralSettingsTab(
-                    state = state,
-                    onEvent = onEvent
-                )
-                SettingsTab.TAGS -> TagsSettingsTab(
-                    tags = state.tags,
-                    onAddTag = { onEvent(YekunUiEvent.SetAddTagDialogVisible(true)) },
-                    onEditTag = { tag -> onEvent(YekunUiEvent.SetEditingTag(tag)) }
-                )
-                SettingsTab.DATA -> DataSettingsTab(
-                    state = state,
-                    onConnectDrive = onConnectDrive,
-                    onBackupToDrive = onBackupToDrive,
-                    onRestoreFromDrive = onRestoreFromDrive,
-                    onDisconnectDrive = onDisconnectDrive,
-                    onSaveSafBackup = onSaveSafBackup,
-                    onPickJsonImport = onPickJsonImport,
-                    onExportCsv = { onEvent(YekunUiEvent.RequestExportCsv) },
-                    onRequestReset = { resetStep = 1 }
-                )
-                SettingsTab.APP -> AppSettingsTab(
-                    state = state,
-                    onEvent = onEvent
-                )
+            HorizontalDivider(
+                thickness = 1.dp,
+                color = colors.subtleBorder.copy(alpha = 0.7f)
+            )
+
+            HorizontalPager(
+                state = pagerState,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .weight(1f),
+                key = { page -> SettingsTab.entries[page].name }
+            ) { page ->
+                when (SettingsTab.entries[page]) {
+                    SettingsTab.GENERAL -> GeneralSettingsTab(
+                        state = state,
+                        onEvent = onEvent
+                    )
+                    SettingsTab.TAGS -> TagsSettingsTab(
+                        tags = state.tags,
+                        onAddTag = { onEvent(YekunUiEvent.SetAddTagDialogVisible(true)) },
+                        onEditTag = { tag -> onEvent(YekunUiEvent.SetEditingTag(tag)) }
+                    )
+                    SettingsTab.DATA -> DataSettingsTab(
+                        state = state,
+                        onConnectDrive = onConnectDrive,
+                        onBackupToDrive = onBackupToDrive,
+                        onRestoreFromDrive = onRestoreFromDrive,
+                        onDisconnectDrive = onDisconnectDrive,
+                        onSaveSafBackup = onSaveSafBackup,
+                        onPickJsonImport = onPickJsonImport,
+                        onExportCsv = { onEvent(YekunUiEvent.RequestExportCsv) },
+                        onRequestReset = { resetStep = 1 }
+                    )
+                    SettingsTab.APP -> AppSettingsTab(
+                        state = state,
+                        onEvent = onEvent
+                    )
+                }
             }
         }
     }
@@ -265,6 +289,7 @@ fun SettingsScreen(
 private fun SettingsHeader(
     currentTab: SettingsTab,
     hasActionableUpdate: Boolean,
+    compact: Boolean,
     onBack: () -> Unit,
     onSelectTab: (SettingsTab) -> Unit,
     modifier: Modifier = Modifier
@@ -279,52 +304,81 @@ private fun SettingsHeader(
     Column(
         modifier = modifier
             .fillMaxWidth()
-            .padding(top = 8.dp, bottom = 12.dp)
+            .padding(
+                top = if (compact) 6.dp else 8.dp,
+                bottom = if (compact) 8.dp else 12.dp
+            )
     ) {
-        Box(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 20.dp)
-        ) {
-            SettingsCircleButton(
-                icon = Icons.AutoMirrored.Rounded.ArrowBack,
-                contentDescription = "Ayarlardan geri dön",
-                onClick = onBack
-            )
-        }
-
-        Spacer(modifier = Modifier.height(6.dp))
-
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 20.dp),
-            verticalArrangement = Arrangement.spacedBy(4.dp)
-        ) {
-            Text(
-                text = "Ayarlar",
-                style = MaterialTheme.typography.headlineLarge,
-                color = colors.keyContent,
-                maxLines = 1
-            )
-            AnimatedContent(
-                targetState = currentTab.subtitle,
-                transitionSpec = {
-                    fadeIn(tween(180)) togetherWith fadeOut(tween(120))
-                },
-                label = "settings_tab_subtitle"
-            ) { subtitle ->
+        if (compact) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 20.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                SettingsCircleButton(
+                    icon = Icons.AutoMirrored.Rounded.ArrowBack,
+                    contentDescription = "Ayarlardan geri dön",
+                    onClick = onBack
+                )
                 Text(
-                    text = subtitle,
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = colors.mutedText,
+                    text = "Ayarlar",
+                    modifier = Modifier.weight(1f),
+                    style = MaterialTheme.typography.headlineSmall,
+                    color = colors.keyContent,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
             }
-        }
 
-        Spacer(modifier = Modifier.height(14.dp))
+            Spacer(modifier = Modifier.height(8.dp))
+        } else {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 20.dp)
+            ) {
+                SettingsCircleButton(
+                    icon = Icons.AutoMirrored.Rounded.ArrowBack,
+                    contentDescription = "Ayarlardan geri dön",
+                    onClick = onBack
+                )
+            }
+
+            Spacer(modifier = Modifier.height(6.dp))
+
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 20.dp),
+                verticalArrangement = Arrangement.spacedBy(4.dp)
+            ) {
+                Text(
+                    text = "Ayarlar",
+                    style = MaterialTheme.typography.headlineLarge,
+                    color = colors.keyContent,
+                    maxLines = 1
+                )
+                AnimatedContent(
+                    targetState = currentTab.subtitle,
+                    transitionSpec = {
+                        fadeIn(tween(180)) togetherWith fadeOut(tween(120))
+                    },
+                    label = "settings_tab_subtitle"
+                ) { subtitle ->
+                    Text(
+                        text = subtitle,
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = colors.mutedText,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+            }
+
+            Spacer(modifier = Modifier.height(14.dp))
+        }
 
         LazyRow(
             state = tabRowState,
@@ -475,70 +529,71 @@ private fun TagsSettingsTab(
 
     LazyColumn(
         modifier = modifier.fillMaxSize(),
-        contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 18.dp, bottom = 32.dp),
-        verticalArrangement = Arrangement.spacedBy(20.dp)
+        contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 18.dp, bottom = 32.dp)
     ) {
         item(key = "tags_header", contentType = "header") {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(12.dp)
-            ) {
-                Column(
-                    modifier = Modifier.weight(1f),
-                    verticalArrangement = Arrangement.spacedBy(2.dp)
+            Column(modifier = Modifier.padding(bottom = 20.dp)) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    Column(
+                        modifier = Modifier.weight(1f),
+                        verticalArrangement = Arrangement.spacedBy(2.dp)
                     ) {
-                        Text(
-                            text = "Etiket Yönetimi",
-                            modifier = Modifier.weight(1f, fill = false),
-                            style = MaterialTheme.typography.titleLarge,
-                            color = colors.keyContent,
-                            fontWeight = FontWeight.Bold,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                        Box(
-                            modifier = Modifier
-                                .clip(RoundedCornerShape(50))
-                                .background(colors.chipUnselectedBg)
-                                .padding(horizontal = 8.dp, vertical = 2.dp)
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
                             Text(
-                                text = "${tags.size}",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = colors.mutedText,
-                                fontWeight = FontWeight.SemiBold
+                                text = "Etiket Yönetimi",
+                                modifier = Modifier.weight(1f, fill = false),
+                                style = MaterialTheme.typography.titleLarge,
+                                color = colors.keyContent,
+                                fontWeight = FontWeight.Bold,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
                             )
+                            Box(
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(50))
+                                    .background(colors.chipUnselectedBg)
+                                    .padding(horizontal = 8.dp, vertical = 2.dp)
+                            ) {
+                                Text(
+                                    text = "${tags.size}",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = colors.mutedText,
+                                    fontWeight = FontWeight.SemiBold
+                                )
+                            }
                         }
+                        Text(
+                            text = "Düzenlemek için bir etikete dokunun",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = colors.mutedText
+                        )
                     }
-                    Text(
-                        text = "Düzenlemek için bir etikete dokunun",
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = colors.mutedText
-                    )
-                }
 
-                Button(
-                    onClick = onAddTag,
-                    shape = RoundedCornerShape(50),
-                    contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp)
-                ) {
-                    Icon(
-                        imageVector = Icons.Rounded.Add,
-                        contentDescription = null,
-                        modifier = Modifier.size(18.dp)
-                    )
-                    Spacer(modifier = Modifier.size(4.dp))
-                    Text(
-                        text = "Yeni Ekle",
-                        style = MaterialTheme.typography.labelLarge,
-                        fontWeight = FontWeight.SemiBold,
-                        maxLines = 1
-                    )
+                    Button(
+                        onClick = onAddTag,
+                        shape = RoundedCornerShape(50),
+                        contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Add,
+                            contentDescription = null,
+                            modifier = Modifier.size(18.dp)
+                        )
+                        Spacer(modifier = Modifier.size(4.dp))
+                        Text(
+                            text = "Yeni Ekle",
+                            style = MaterialTheme.typography.labelLarge,
+                            fontWeight = FontWeight.SemiBold,
+                            maxLines = 1
+                        )
+                    }
                 }
             }
         }
@@ -580,37 +635,34 @@ private fun TagsSettingsTab(
                 }
             }
         } else if (hasSplit) {
-            item(key = "tags_custom_group", contentType = "tag_group") {
-                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    SettingsGroupSubHeader(
-                        title = "Özel Etiketler",
-                        count = customTags.size
-                    )
-                    TagGroupCard(
-                        tags = customTags,
-                        onEditTag = onEditTag
-                    )
-                }
+            lazyTagGroup(
+                keyPrefix = "custom",
+                tags = customTags,
+                headerTitle = "Özel Etiketler",
+                cardBackground = colors.elevatedCard,
+                borderColor = colors.subtleBorder,
+                onEditTag = onEditTag
+            )
+            item(key = "tags_group_spacer", contentType = "spacer") {
+                Spacer(modifier = Modifier.height(20.dp))
             }
-            item(key = "tags_default_group", contentType = "tag_group") {
-                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    SettingsGroupSubHeader(
-                        title = "Varsayılan Etiketler",
-                        count = defaultTags.size
-                    )
-                    TagGroupCard(
-                        tags = defaultTags,
-                        onEditTag = onEditTag
-                    )
-                }
-            }
+            lazyTagGroup(
+                keyPrefix = "default",
+                tags = defaultTags,
+                headerTitle = "Varsayılan Etiketler",
+                cardBackground = colors.elevatedCard,
+                borderColor = colors.subtleBorder,
+                onEditTag = onEditTag
+            )
         } else {
-            item(key = "tags_all_group", contentType = "tag_group") {
-                TagGroupCard(
-                    tags = tags,
-                    onEditTag = onEditTag
-                )
-            }
+            lazyTagGroup(
+                keyPrefix = "all",
+                tags = tags,
+                headerTitle = null,
+                cardBackground = colors.elevatedCard,
+                borderColor = colors.subtleBorder,
+                onEditTag = onEditTag
+            )
         }
     }
 }
@@ -741,9 +793,12 @@ private fun AppSettingsTab(
                             .fillMaxWidth()
                             .padding(horizontal = 16.dp, vertical = 14.dp),
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.SpaceBetween
+                        horizontalArrangement = Arrangement.spacedBy(12.dp)
                     ) {
-                        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        Column(
+                            modifier = Modifier.weight(1f),
+                            verticalArrangement = Arrangement.spacedBy(2.dp)
+                        ) {
                             Text(
                                 text = "Yekün",
                                 style = MaterialTheme.typography.titleMedium,
@@ -766,7 +821,9 @@ private fun AppSettingsTab(
                                 text = "v${BuildConfig.VERSION_NAME}",
                                 style = MaterialTheme.typography.labelMedium,
                                 color = colors.chipUnselectedFg,
-                                fontWeight = FontWeight.SemiBold
+                                fontWeight = FontWeight.SemiBold,
+                                maxLines = 1,
+                                softWrap = false
                             )
                         }
                     }
@@ -1255,29 +1312,159 @@ private fun DestructiveActionCard(
     }
 }
 
-@Composable
-private fun TagGroupCard(
+private fun LazyListScope.lazyTagGroup(
+    keyPrefix: String,
     tags: List<Tag>,
-    onEditTag: (Tag) -> Unit,
-    modifier: Modifier = Modifier
+    headerTitle: String?,
+    cardBackground: Color,
+    borderColor: Color,
+    onEditTag: (Tag) -> Unit
 ) {
-    val colors = YekunTheme.colors
+    if (headerTitle != null) {
+        item(key = "${keyPrefix}_header", contentType = "tag_group_header") {
+            SettingsGroupSubHeader(
+                title = headerTitle,
+                count = tags.size,
+                modifier = Modifier.padding(bottom = 10.dp)
+            )
+        }
+    }
 
-    SettingsGroupCard(modifier = modifier) {
-        tags.forEachIndexed { index, tag ->
+    itemsIndexed(
+        items = tags,
+        key = { _, tag -> "${keyPrefix}_tag_${tag.id}" },
+        contentType = { _, _ -> "tag_row" }
+    ) { index, tag ->
+        val isFirst = index == 0
+        val isLast = index == tags.lastIndex
+        val cornerRadius = 20.dp
+        val shape = RoundedCornerShape(
+            topStart = if (isFirst) cornerRadius else 0.dp,
+            topEnd = if (isFirst) cornerRadius else 0.dp,
+            bottomStart = if (isLast) cornerRadius else 0.dp,
+            bottomEnd = if (isLast) cornerRadius else 0.dp
+        )
+
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(shape)
+                .background(cardBackground, shape)
+                .drawGroupedRowBorder(
+                    isFirst = isFirst,
+                    isLast = isLast,
+                    cornerRadius = cornerRadius,
+                    strokeColor = borderColor,
+                    strokeWidth = 1.dp
+                )
+        ) {
             TagManagementRow(
                 tag = tag,
                 onClick = { onEditTag(tag) }
             )
-            if (index < tags.lastIndex) {
+            if (!isLast) {
                 HorizontalDivider(
                     modifier = Modifier.padding(start = 44.dp),
                     thickness = 1.dp,
-                    color = colors.subtleBorder
+                    color = borderColor
                 )
             }
         }
     }
+}
+
+private fun Modifier.drawGroupedRowBorder(
+    isFirst: Boolean,
+    isLast: Boolean,
+    cornerRadius: Dp,
+    strokeColor: Color,
+    strokeWidth: Dp
+): Modifier = drawBehind {
+    val strokePx = strokeWidth.toPx()
+    val half = strokePx / 2f
+    val r = cornerRadius.toPx().coerceAtMost(minOf(size.width, size.height) / 2f)
+    val d = r * 2f
+
+    if (isFirst && isLast) {
+        drawRoundRect(
+            color = strokeColor,
+            topLeft = Offset(half, half),
+            size = Size(size.width - strokePx, size.height - strokePx),
+            cornerRadius = CornerRadius((r - half).coerceAtLeast(0f)),
+            style = Stroke(width = strokePx)
+        )
+        return@drawBehind
+    }
+
+    val arcSize = Size((d - strokePx).coerceAtLeast(0f), (d - strokePx).coerceAtLeast(0f))
+    if (isFirst) {
+        drawArc(
+            color = strokeColor,
+            startAngle = 180f,
+            sweepAngle = 90f,
+            useCenter = false,
+            topLeft = Offset(half, half),
+            size = arcSize,
+            style = Stroke(width = strokePx)
+        )
+        drawLine(
+            color = strokeColor,
+            start = Offset(r, half),
+            end = Offset(size.width - r, half),
+            strokeWidth = strokePx
+        )
+        drawArc(
+            color = strokeColor,
+            startAngle = 270f,
+            sweepAngle = 90f,
+            useCenter = false,
+            topLeft = Offset(size.width - d + half, half),
+            size = arcSize,
+            style = Stroke(width = strokePx)
+        )
+    }
+
+    if (isLast) {
+        drawArc(
+            color = strokeColor,
+            startAngle = 90f,
+            sweepAngle = 90f,
+            useCenter = false,
+            topLeft = Offset(half, size.height - d + half),
+            size = arcSize,
+            style = Stroke(width = strokePx)
+        )
+        drawLine(
+            color = strokeColor,
+            start = Offset(r, size.height - half),
+            end = Offset(size.width - r, size.height - half),
+            strokeWidth = strokePx
+        )
+        drawArc(
+            color = strokeColor,
+            startAngle = 0f,
+            sweepAngle = 90f,
+            useCenter = false,
+            topLeft = Offset(size.width - d + half, size.height - d + half),
+            size = arcSize,
+            style = Stroke(width = strokePx)
+        )
+    }
+
+    val yStart = if (isFirst) r else 0f
+    val yEnd = if (isLast) size.height - r else size.height
+    drawLine(
+        color = strokeColor,
+        start = Offset(half, yStart),
+        end = Offset(half, yEnd),
+        strokeWidth = strokePx
+    )
+    drawLine(
+        color = strokeColor,
+        start = Offset(size.width - half, yStart),
+        end = Offset(size.width - half, yEnd),
+        strokeWidth = strokePx
+    )
 }
 
 @Composable
