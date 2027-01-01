@@ -14,8 +14,8 @@ android {
         applicationId = "com.lyldz.yekun"
         minSdk = 26
         targetSdk = 36
-        versionCode = 10007
-        versionName = "100.07"
+        versionCode = 10008
+        versionName = "100.08"
 
         vectorDrawables {
             useSupportLibrary = true
